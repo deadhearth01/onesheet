@@ -20,6 +20,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
+  overflow-x: clip;
   background: var(--moon);
   color: var(--ink);
   font-family: "Anek Latin", "Anek Telugu", "Anek Devanagari", system-ui, sans-serif;
@@ -125,7 +126,7 @@ main.has-lane { grid-template-columns: minmax(0, 1fr) 15rem; column-gap: 2.5rem;
 .companion--dock { z-index: 6; }
 .companion__walker { position: absolute; left: 0; top: 0; width: 22rem; height: 20rem; will-change: transform; }
 .companion__walker .guide { width: 100%; height: 100%; }
-.companion__walker .bubble { left: 50%; top: auto; bottom: 88%; width: max-content; max-width: 13.5rem; border-radius: 1.25rem; background: var(--field); color: var(--paper); text-align: center; translate: -50% 0; transform-origin: 50% 100%; }
+.companion__walker .bubble { left: 50%; top: auto; bottom: 88%; width: max-content; max-width: 13.5rem; border-radius: 1.25rem; background: var(--field); color: var(--paper); box-shadow: 0 0 0 2px var(--moon); text-align: center; translate: -50% 0; transform-origin: 50% 100%; }
 .companion--stage .bubble { background: var(--paper); color: var(--ink); max-width: 15rem; }
 .companion--dock .bubble { display: none; }
 .hero.is-empty .scene__guide, .hero.is-empty .scene .bubble { opacity: 0; }

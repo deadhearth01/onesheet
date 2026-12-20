@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseChannelInput, parseFeed, parseVideoUrl, readUploads } from "../src/worker/youtube";
+import { parseChannelInput, parseFeed, parseVideoUrl, readUploads, secondLook } from "../src/worker/youtube";
 
 const ID = "UCSMOQeBJ2RAnuFungnQOxLg";
 
@@ -65,5 +65,15 @@ describe("readUploads", () => {
     vi.stubGlobal("fetch", answer(() => new Response("limit", { status: 429 })));
     await expect(readUploads(ID)).rejects.toThrow("status 404");
     await expect(readUploads(ID, "key")).rejects.toThrow("status 404");
+  });
+
+  it("takes a second look without touching the feed, and shrugs off its failures", async () => {
+    const fetcher = answer(monidUp);
+    vi.stubGlobal("fetch", fetcher);
+    expect((await secondLook(ID, "key"))?.[0]?.title).toBe("Rain");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("fetch", answer(() => new Response("limit", { status: 429 })));
+    expect(await secondLook(ID, "key")).toBeNull();
+    expect(await secondLook(ID)).toBeNull();
   });
 });

@@ -1,10 +1,24 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+/** Cloudflare runs the timer on the live site. This does the same job while developing. */
+function localTimer(): Plugin {
+  return {
+    name: "local-timer",
+    configureServer(server) {
+      const timer = setInterval(() => {
+        const address = server.resolvedUrls?.local[0];
+        if (address) fetch(new URL("/cdn-cgi/handler/scheduled", address)).catch(() => undefined);
+      }, 120_000);
+      server.httpServer?.on("close", () => clearInterval(timer));
+    },
+  };
+}
 
 export default defineConfig({
   // Unit tests cover plain functions, so they run without the Workers runtime.
-  plugins: process.env.VITEST ? [] : [react(), cloudflare()],
+  plugins: process.env.VITEST ? [] : [react(), cloudflare(), localTimer()],
   environments: {
     client: {
       build: {

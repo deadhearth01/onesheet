@@ -44,6 +44,12 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
         )}
       </div>
       <ErrorNote>{error}</ErrorNote>
+      {unlocked && location.origin !== new URL(session.siteUrl).origin && (
+        <p className="notice">
+          This is your test copy. Pages made here don’t open on the live site, so make real releases on{" "}
+          <a href={session.siteUrl}>{new URL(session.siteUrl).host}</a>.
+        </p>
+      )}
       {unlocked && settings && (!settings.channel || !settings.telegram) && (
         <p className="notice">
           {!settings.channel

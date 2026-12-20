@@ -93,14 +93,24 @@ export async function readUploads(channelId: string, monidKey?: string): Promise
   try {
     return await readChannelFeed(channelId);
   } catch (error) {
-    if (!monidKey) throw error;
-    logEvent("feed_down_using_monid", { error: errorText(error) });
-    try {
-      return await readMonid(channelId, monidKey);
-    } catch (backupError) {
-      logEvent("monid_failed", { error: errorText(backupError) });
-      throw error;
-    }
+    logEvent("feed_down", { error: errorText(error) });
+    const uploads = await secondLook(channelId, monidKey);
+    if (!uploads) throw error;
+    return { channelTitle: "", uploads };
+  }
+}
+
+/**
+ * Asks Monid for the same list. YouTube's feed can load fine and still miss a new video for many minutes,
+ * so this also runs when the feed works but the expected upload isn't in it.
+ */
+export async function secondLook(channelId: string, monidKey?: string): Promise<Upload[] | null> {
+  if (!monidKey) return null;
+  try {
+    return (await readMonid(channelId, monidKey)).uploads;
+  } catch (error) {
+    logEvent("monid_failed", { error: errorText(error) });
+    return null;
   }
 }
 

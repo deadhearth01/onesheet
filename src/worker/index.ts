@@ -192,7 +192,7 @@ app.delete("/api/releases/:slug", async (c) => {
 app.post("/api/releases/check", async (c) => {
   const { channel } = await store.readSettings(c.env.DB);
   if (!channel) throw new HTTPException(422, { message: "Save your YouTube channel in Settings first." });
-  await checkChannel(c.env);
+  await checkChannel(c.env, { askedByPerson: true });
   return c.json({ releases: await store.listReleases(c.env.DB, { liveOnly: false }), watch: await store.readWatchReport(c.env.DB) });
 });
 

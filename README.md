@@ -50,7 +50,7 @@ Everything you can change is in `.env.local`:
 | `TELEGRAM_BOT_TOKEN` | From [@BotFather](https://t.me/BotFather) | To post |
 | `EXPERIENTIAL_API_KEY` | Main AI writer, [free tier](https://platform.experientiallabs.ai/api-keys) | No, Cloudflare's AI takes over |
 | `EXPERIENTIAL_MODEL`, `CLOUDFLARE_MODEL` | Which models write the ideas | No |
-| `MONID_API_KEY` | Backup for when YouTube's feed is down | No |
+| `MONID_API_KEY` | Spots uploads faster when YouTube's feed is down or behind | No |
 
 ### Put it online
 
@@ -83,7 +83,8 @@ src/shared    types and text rules used by both sides
 ## Good to know
 
 - The video must be **Public**. Unlisted and private videos don't show up in YouTube's feed.
-- If YouTube's feed is slow, press **I have the video link** on the release and paste it. The page goes live right away.
+- If an upload isn't found, press **Check now**, or **I have the video link** and paste it. The page goes live right away.
+- Your local copy and the live site keep separate data. Make real releases on the live site, because that's where the page links point.
 - Free limits: 1 million AI tokens a day on Experiential, and visitors share 150 idea requests a day.
 
 ## Credits

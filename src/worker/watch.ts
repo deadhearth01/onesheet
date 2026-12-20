@@ -5,7 +5,7 @@ import { findMatch } from "./match";
 import * as store from "./store";
 import { postRelease, TelegramError } from "./telegram";
 import { DEFAULT_THEMES, themeFromCover } from "./theme";
-import { pickCover, readUploads, type Upload } from "./youtube";
+import { pickCover, readUploads, secondLook, type Upload } from "./youtube";
 
 /** Everything the two minute timer does. Each part can fail without stopping the others. */
 export async function runTimer(env: Bindings): Promise<void> {
@@ -22,20 +22,47 @@ async function attempt(step: string, work: () => Promise<unknown>): Promise<void
   }
 }
 
-/** Reads the channel's newest uploads and publishes the page of any release they belong to. */
-export async function checkChannel(env: Bindings): Promise<void> {
-  const [{ channel }, waiting] = await Promise.all([store.readSettings(env.DB), store.listWaiting(env.DB)]);
-  if (!channel || waiting.length === 0) return;
+const MINUTE = 60_000;
 
-  let uploads: Upload[];
+/** Monid allows 200 free calls a day: look often in the first hour after a release is made, then every 10 minutes. */
+export function isSecondLookDue(lastLook: string | null | undefined, newestRelease: string, now = Date.now()): boolean {
+  if (!lastLook) return true;
+  const pause = now - Date.parse(newestRelease) < 60 * MINUTE ? 4 * MINUTE : 10 * MINUTE;
+  // The timer isn't exact, so allow half a minute of slack.
+  return now - Date.parse(lastLook) >= pause - MINUTE / 2;
+}
+
+/** Reads the channel's newest uploads and publishes the page of any release they belong to. */
+export async function checkChannel(env: Bindings, { askedByPerson = false } = {}): Promise<void> {
+  const [{ channel }, waiting, report] = await Promise.all([
+    store.readSettings(env.DB),
+    store.listWaiting(env.DB),
+    store.readWatchReport(env.DB),
+  ]);
+  const newest = waiting.at(-1)?.release.createdAt;
+  if (!channel || !newest) return;
+
+  let uploads: Upload[] = [];
+  let problem: string | null = null;
+  let secondLookAt = report?.secondLookAt ?? null;
   try {
     ({ uploads } = await readUploads(channel.id, env.MONID_API_KEY));
   } catch (error) {
-    await store.saveWatchReport(env.DB, { checkedAt: new Date().toISOString(), error: errorText(error) });
-    logEvent("channel_check_failed", { error: errorText(error) });
-    return;
+    problem = errorText(error);
+    logEvent("channel_check_failed", { error: problem });
   }
-  await store.saveWatchReport(env.DB, { checkedAt: new Date().toISOString(), error: null });
+
+  const isMissing = waiting.some(({ release }) => findMatch(release, uploads)?.by !== "link");
+  if (!problem && isMissing && (askedByPerson || isSecondLookDue(secondLookAt, newest))) {
+    const more = await secondLook(channel.id, env.MONID_API_KEY);
+    const known = new Set(uploads.map(({ id }) => id));
+    const extra = (more ?? []).filter(({ id }) => !known.has(id));
+    if (extra.length > 0) logEvent("feed_is_behind", { missing: extra.length });
+    uploads = [...extra, ...uploads];
+    secondLookAt = new Date().toISOString();
+  }
+  await store.saveWatchReport(env.DB, { checkedAt: new Date().toISOString(), error: problem, secondLookAt });
+  if (problem) return;
 
   const taken = new Set(await store.listUsedVideoIds(env.DB));
   for (const { release, rejected } of waiting) {

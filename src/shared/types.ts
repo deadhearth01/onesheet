@@ -80,6 +80,8 @@ export interface StudioSettings {
 export interface WatchReport {
   checkedAt: string;
   error: string | null;
+  /** When Monid was last asked as well. Its free calls are limited, so they're spaced out. */
+  secondLookAt?: string | null;
 }
 
 export interface Session {
