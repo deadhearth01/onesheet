@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "onesheet",
+  "account_id": "bbe2009f708906fca62570f93bf62a14",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/r/*"]
+  },
+  // Looks for new uploads every two minutes.
+  "triggers": { "crons": ["*/2 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "onesheet", "database_id": "8096dcf7-4630-458a-a33b-2cd723408ba4", "migrations_dir": "migrations" }
+  ],
+  // Backup writer, used only when the main AI service fails.
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "IDEAS_LIMIT", "namespace_id": "4101", "simple": { "limit": 8, "period": 60 } },
+    { "name": "LOGIN_LIMIT", "namespace_id": "4102", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}

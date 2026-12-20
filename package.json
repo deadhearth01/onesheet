@@ -1,0 +1,40 @@
+{
+  "name": "onesheet",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "npm run db:local && vite dev",
+    "build": "vite build",
+    "check": "npm run types && tsc -p tsconfig.worker.json && tsc -p tsconfig.app.json && vitest run",
+    "test": "vitest run",
+    "types": "wrangler types",
+    "db:local": "wrangler d1 migrations apply onesheet --local",
+    "db:remote": "wrangler d1 migrations apply onesheet --remote",
+    "deploy": "npm run build && npm run db:remote && wrangler deploy --secrets-file .env.local"
+  },
+  "dependencies": {
+    "@paper-design/shaders": "0.0.84",
+    "@phosphor-icons/core": "2.1.1",
+    "hono": "4.13.27",
+    "jpeg-js": "0.4.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "visi-react": "0.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.72.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "wrangler": "4.176.0"
+  }
+}
