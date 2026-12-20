@@ -1,3 +1,5 @@
+import type { Move } from "./aside";
+
 /** One body, always in motion: reactions push springs instead of starting animations, so they blend and never jump. */
 
 interface Spring {
@@ -9,8 +11,6 @@ interface Spring {
 }
 
 const spring = (stiffness: number, damping: number): Spring => ({ value: 0, speed: 0, target: 0, stiffness, damping });
-
-export type Move = "hop" | "wobble" | "tap" | "sway" | "bow";
 
 export class Body {
   /** Sideways lean towards whatever it looks at, from -1 to 1. */

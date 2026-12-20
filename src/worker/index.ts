@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { cleanHashtags, makeSlug, releaseUrl, TITLE_LIMIT, youtubeDescription } from "../shared/text";
-import type { Release, Session } from "../shared/types";
+import type { PublicRelease, Release, Session } from "../shared/types";
 import { isUnlocked, lock, unlock } from "./auth";
 import { type Bindings, errorText, logEvent, siteUrl } from "./env";
 import { ideaRequest, NoIdeasError, writeIdeas } from "./ideas";
@@ -114,8 +114,14 @@ app.post("/api/ideas", async (c) => {
 
 app.get("/api/releases", async (c) => {
   const unlocked = await isUnlocked(c);
-  return c.json({ releases: await store.listReleases(c.env.DB, { liveOnly: !unlocked }) });
+  const releases = await store.listReleases(c.env.DB, { liveOnly: !unlocked });
+  return c.json({ releases: unlocked ? releases : releases.map(toPublic) });
 });
+
+/** Visitors only get what the page shows. Telegram errors and unconfirmed uploads stay private. */
+function toPublic({ slug, kind, title, status, video, liveAt }: Release): PublicRelease {
+  return { slug, kind, title, status, video, liveAt };
+}
 
 // Everything below changes something, so it needs the passcode.
 app.use("/api/*", async (c, next) => {

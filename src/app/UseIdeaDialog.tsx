@@ -12,9 +12,10 @@ interface UseIdeaDialogProps {
   session: Session;
   onClose: () => void;
   onChange: () => Promise<void>;
+  onOpenSettings: () => void;
 }
 
-export function UseIdeaDialog({ pick, session, onClose, onChange }: UseIdeaDialogProps) {
+export function UseIdeaDialog({ pick, session, onClose, onChange, onOpenSettings }: UseIdeaDialogProps) {
   const [title, setTitle] = useState(pick.idea.title);
   const [description, setDescription] = useState(pick.idea.description);
   const [hashtags, setHashtags] = useState(pick.idea.hashtags.join(" "));
@@ -31,9 +32,16 @@ export function UseIdeaDialog({ pick, session, onClose, onChange }: UseIdeaDialo
             ? `We're watching ${session.settings.channel.title}. When the video is public, its page opens by itself.`
             : "Add your YouTube channel in Settings so we can watch for the video."}
         </p>
-        <button type="button" className="button button--main" onClick={onClose}>
-          Done
-        </button>
+        <div className="actions">
+          {!session.settings?.channel && (
+            <button type="button" className="button button--main" onClick={onOpenSettings}>
+              Add my channel
+            </button>
+          )}
+          <button type="button" className={session.settings?.channel ? "button button--main" : "button"} onClick={onClose}>
+            Done
+          </button>
+        </div>
       </Dialog>
     );
   }
@@ -48,7 +56,7 @@ export function UseIdeaDialog({ pick, session, onClose, onChange }: UseIdeaDialo
         body: { kind: pick.kind, topic: pick.topic, title, description, hashtags: parseHashtags(hashtags) },
       });
       setRelease(reply.release);
-      guide.react("saved");
+      guide.react(session.settings?.channel ? "saved" : "needs-channel");
       await onChange();
     });
   };

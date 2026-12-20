@@ -9,8 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import type { AccentName, FeelingName, VisiStore } from "visi-react";
-import { Body, Glide, type Move } from "./motion";
+import type { FeelingName, VisiStore } from "visi-react";
+import type { Aside, Move } from "./aside";
+import { Body, Glide } from "./motion";
+import type { Section } from "./talk";
 
 /** Steps in the job. Each one has a fixed face and line, and screen readers hear the important ones. */
 export type Moment =
@@ -27,7 +29,9 @@ export type Moment =
   | "saved"
   | "checking"
   | "nothing-yet"
+  | "needs-channel"
   | "live"
+  | "posted"
   | "problem";
 
 interface Reaction {
@@ -50,21 +54,28 @@ const REACTIONS: Record<Moment, Reaction> = {
   ideas: { line: "Ta-da! Copy one, or shuffle.", feeling: "delighted", hold: 3, activity: "idle", move: "hop", announce: true },
   shuffling: { line: "Shuffling. 6 new ones coming.", feeling: "curious", hold: 60, activity: "work", announce: true },
   picked: { line: "Nice pick. Change anything you like.", feeling: "warm", hold: 4, activity: "listen", move: "hop" },
-  saved: { line: "Saved. Now upload it to YouTube!", feeling: "delighted", hold: 4, activity: "idle", move: "hop", announce: true },
+  saved: {
+    line: "Title copied, good to go! Paste it in YouTube, then the description. I’ll keep checking for your post.",
+    feeling: "delighted",
+    hold: 6,
+    activity: "idle",
+    move: "hop",
+    announce: true,
+  },
+  "needs-channel": {
+    line: "Title copied! One more thing: add your YouTube channel so I can watch it.",
+    feeling: "curious",
+    hold: 6,
+    activity: "idle",
+    move: "bow",
+    announce: true,
+  },
   checking: { line: "Looking at your channel…", feeling: "curious", hold: 20, activity: "work", announce: true },
   "nothing-yet": { line: "Not there yet. I’ll keep watching.", feeling: "calm", hold: 4, activity: "idle", announce: true },
-  live: { line: "Your page is live!", feeling: "delighted", hold: 10, activity: "idle", move: "hop", announce: true },
+  live: { line: "Found it! Your page is live!", feeling: "delighted", hold: 10, activity: "idle", move: "hop", announce: true },
+  posted: { line: "And it’s posted in Telegram. We did it!", feeling: "delighted", hold: 10, activity: "idle", move: "wobble", announce: true },
   problem: { line: "Hmm, that didn’t work.", feeling: "unsure", hold: 5, activity: "idle", move: "wobble" },
 };
-
-/** A quick, unofficial reaction: a hovered button, a telling word, a poke. */
-export interface Aside {
-  line?: string;
-  feeling?: FeelingName;
-  hold?: number;
-  accent?: AccentName;
-  move?: Move;
-}
 
 interface Point {
   x: number;
@@ -76,6 +87,7 @@ class GuideMind {
   visi: VisiStore | null = null;
   attention: Point | null = null;
   private busy = false;
+  private spokeAt = 0;
   private heldUntil = 0;
   private followers = new Set<() => void>();
   private movers = new Set<(move: Move) => void>();
@@ -88,6 +100,7 @@ class GuideMind {
   react = (moment: Moment): void => {
     const { line, feeling, hold, activity, move, announce = false } = REACTIONS[moment];
     this.busy = activity === "work";
+    this.spokeAt = performance.now();
     this.setLine(line, announce);
     if (activity === "work") this.visi?.work();
     else if (activity === "listen") this.visi?.listen();
@@ -99,13 +112,21 @@ class GuideMind {
   aside = ({ line, feeling, hold = 2.5, accent, move }: Aside): void => {
     // Don't chatter over real work.
     if (this.busy) return;
-    if (line) this.setLine(line, false);
+    if (line) {
+      this.spokeAt = performance.now();
+      this.setLine(line, false);
+    }
     if (feeling) this.visi?.feel(feeling, { hold, over: 0.5 });
     if (accent) {
       this.visi?.listen();
       this.visi?.accent(accent);
     }
     if (move) this.move(move);
+  };
+
+  /** Small talk for quiet moments. It never interrupts something said in the last few seconds. */
+  chat = (aside: Aside): void => {
+    if (performance.now() - this.spokeAt > 6500) this.aside(aside);
   };
 
   /** Looks at a spot. With a hold, the cursor can't steal the gaze back until it ends. */
@@ -410,4 +431,66 @@ export function GuideHeading({ children }: { children?: ReactNode }) {
       </div>
     </div>
   );
+}
+
+const WAITING_TALK: Aside[] = [
+  { line: "I’m watching your channel. Take your time.", feeling: "calm", move: "sway" },
+  { line: "Tip: set the video to Public, or I can’t see it.", feeling: "curious", accent: "tilt" },
+  { line: "Keep the page link in the description. That’s my clue.", feeling: "warm", accent: "soft-nod" },
+  { line: "Already uploaded? Press Check now.", feeling: "curious", accent: "glance" },
+  { line: "Can’t wait to see this one.", feeling: "delighted", move: "hop" },
+];
+const TALK_EVERY_MS = 9000;
+
+/** While an upload is expected, the guide reports each real check and fills the gaps with tips. */
+export function useWaitingTalk(isWaiting: boolean, checkedAt: string | undefined): void {
+  const mind = useGuide();
+  const turn = useRef(0);
+  const reported = useRef(checkedAt);
+
+  useEffect(() => {
+    if (!isWaiting) return;
+    if (checkedAt && reported.current && checkedAt !== reported.current) {
+      mind.chat({ line: "Just checked your channel. Not there yet.", feeling: "calm", accent: "shake" });
+    }
+    reported.current = checkedAt;
+  }, [isWaiting, checkedAt, mind]);
+
+  useEffect(() => {
+    if (!isWaiting) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      mind.chat(WAITING_TALK[turn.current % WAITING_TALK.length] ?? {});
+      turn.current += 1;
+    }, TALK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [isWaiting, mind]);
+}
+
+const SECTIONS: Section[] = ["ask", "ideas", "releases"];
+
+/** Talks about whichever section crosses the middle of the screen. */
+export function useSectionTalk(describe: (section: Section) => Aside, sections: string): void {
+  const mind = useGuide();
+  const latest = useRef(describe);
+  useEffect(() => {
+    latest.current = describe;
+  });
+  const current = useRef<Section>("ask");
+
+  useEffect(() => {
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.find(({ isIntersecting }) => isIntersecting);
+        const section = SECTIONS.find((id) => id === (entry?.target as HTMLElement | undefined)?.dataset.section);
+        if (!section || section === current.current) return;
+        current.current = section;
+        mind.aside(latest.current(section));
+      },
+      { rootMargin: "-45% 0px -45% 0px" },
+    );
+    for (const element of document.querySelectorAll("[data-section]")) watcher.observe(element);
+    return () => watcher.disconnect();
+    // "sections" changes when a section appears or goes away.
+  }, [mind, sections]);
 }

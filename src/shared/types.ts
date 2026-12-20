@@ -56,6 +56,9 @@ export interface Release extends Idea {
   liveAt: string | null;
 }
 
+/** The parts of a release that anyone may see. */
+export type PublicRelease = Pick<Release, "slug" | "kind" | "title" | "status" | "video" | "liveAt">;
+
 export interface Channel {
   id: string;
   title: string;

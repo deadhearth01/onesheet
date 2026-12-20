@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
-import type { Release, Session } from "../shared/types";
+import type { Release, Session, StudioSettings } from "../shared/types";
 import { api } from "./api";
-import { useGuide } from "./guide";
+import { GuideHeading, useGuide, useWideScreen } from "./guide";
+import { aboutRelease, stepsOf } from "./talk";
 import { Dialog, ErrorNote, filledPairs, PairEditor, toPairs, useAction } from "./ui";
 import { YouTubeText } from "./UseIdeaDialog";
 
@@ -14,13 +15,14 @@ interface ReleasesProps {
 
 export function Releases({ releases, session, onChange, onOpenSettings }: ReleasesProps) {
   const guide = useGuide();
+  const wide = useWideScreen();
   const { busy, error, run } = useAction();
   if (!session) return null;
   const { unlocked, settings, watch } = session;
   const waiting = releases.some(({ status }) => status !== "live");
 
   return (
-    <section className="releases" aria-labelledby="releases-title">
+    <section className="releases" data-section="releases" aria-labelledby="releases-title">
       <div className="section-head">
         <h2 id="releases-title">Releases</h2>
         {unlocked && waiting && settings?.channel && (
@@ -32,6 +34,7 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
               run(async () => {
                 guide.react("checking");
                 await api("/releases/check", { method: "POST", body: {} });
+                // If the check found the upload, refreshing announces that instead.
                 guide.react("nothing-yet");
                 await onChange();
               })
@@ -41,6 +44,7 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
           </button>
         )}
       </div>
+      {!wide && releases.length > 0 && <GuideHeading />}
       <ErrorNote>{error}</ErrorNote>
       {unlocked && settings && (!settings.channel || !settings.telegram) && (
         <p className="notice">
@@ -65,7 +69,13 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
       ) : (
         <ul className="release-list">
           {releases.map((release) => (
-            <li key={release.slug}>
+            <li
+              key={release.slug}
+              onPointerEnter={() => guide.aside(aboutRelease(release, settings))}
+              onFocus={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) guide.aside(aboutRelease(release, settings));
+              }}
+            >
               {unlocked ? (
                 <StudioRow release={release} session={session} onChange={onChange} />
               ) : (
@@ -124,7 +134,7 @@ function StudioRow({ release, session, onChange }: { release: Release; session: 
       <Cover release={release} />
       <div className="release__body">
         <h3>{release.title}</h3>
-        <Progress release={release} hasGroup={session.settings?.telegram != null} />
+        <Progress release={release} settings={session.settings} />
 
         {release.status === "review" && release.candidate && (
           <div className="notice">
@@ -223,22 +233,22 @@ function StudioRow({ release, session, onChange }: { release: Release; session: 
   );
 }
 
-function Progress({ release, hasGroup }: { release: Release; hasGroup: boolean }) {
-  const live = release.status === "live";
-  const posted = release.telegramState === "sent";
-  const steps = [
-    { label: "Text ready", done: true },
-    { label: live ? "Uploaded" : "Waiting for the upload", done: live },
-    { label: live ? "Page is live" : "Page", done: live },
-    { label: posted ? "Posted to Telegram" : hasGroup ? "Telegram post" : "No Telegram group yet", done: posted },
-  ];
-  const current = steps.findIndex(({ done }) => !done);
+function Progress({ release, settings }: { release: Release; settings: StudioSettings | null }) {
+  const guide = useGuide();
   return (
-    <ol className="progress">
-      {steps.map(({ label, done }, index) => (
-        <li key={index} className={done ? "is-done" : ""} aria-current={index === current ? "step" : undefined}>
+    <ol className="progress" aria-label="Progress">
+      {stepsOf(release, settings).map(({ label, state, talk }, index) => (
+        <li
+          key={index}
+          className={`is-${state}`}
+          aria-current={state === "now" ? "step" : undefined}
+          onPointerEnter={(event) => {
+            guide.lookAt(event.currentTarget, 500);
+            guide.aside({ hold: 4, accent: "soft-nod", ...talk });
+          }}
+        >
           {label}
-          {done && <span className="visually-hidden"> (done)</span>}
+          {state === "done" && <span className="visually-hidden"> (done)</span>}
         </li>
       ))}
     </ol>

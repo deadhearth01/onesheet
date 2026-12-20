@@ -35,7 +35,8 @@ h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.top { background: none; }
+/* Above the character, whose box reaches up behind the header. */
+.top, .ask { position: relative; z-index: 2; }
 .top, main { max-width: 88rem; margin-inline: auto; padding-inline: var(--gutter); }
 .top { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
 .top nav { display: flex; gap: 1.5rem; }
@@ -153,13 +154,16 @@ button.idea__belt:active:not(:disabled) .icon { transform: scale(0.85); }
 .release h3 { font-size: 1.375rem; overflow-wrap: anywhere; }
 .release__links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.5rem; }
 .release__links a { font-weight: 600; padding-block: 0.35rem; }
-.progress { display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem; color: var(--plum); }
-.progress li { position: relative; padding-left: 1.5rem; }
-.progress li::before { content: ""; position: absolute; left: 0; top: 0.32em; width: 0.9rem; height: 0.9rem; border: 2px solid currentColor; border-radius: 50%; }
+/* One bar in four parts: green is done, the moving amber part is where things stand. */
+.progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; max-width: 46rem; color: var(--plum); font-size: 1rem; line-height: 1.25; }
+.progress li { position: relative; padding-top: 1.15rem; padding-right: 0.5rem; cursor: default; }
+.progress li::before { content: ""; position: absolute; inset: 0.2rem 0 auto; height: 0.6rem; background: var(--line); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.progress li:first-child::before { border-radius: 99px 0 0 99px; }
+.progress li:last-child::before { border-radius: 0 99px 99px 0; }
 .progress .is-done { color: var(--leaf); }
-.progress .is-done::before { background: var(--leaf); border-color: var(--leaf); }
-.progress [aria-current] { color: var(--ink); font-weight: 650; }
-.progress [aria-current]::before { border-color: var(--ink); background: var(--belt); }
+.progress .is-done::before { background: var(--leaf); }
+.progress .is-now { color: var(--ink); font-weight: 650; }
+.progress .is-now::before { background: linear-gradient(90deg, var(--belt) 55%, var(--line) 55%); }
 
 .hint { color: var(--plum); max-width: 70ch; }
 .notice { padding: 1rem 1.25rem; background: #ffe3a6; max-width: 70ch; }
@@ -202,6 +206,7 @@ input::placeholder { color: #74729a; opacity: 1; }
 .group-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.5rem; }
 
 @media (hover: hover) {
+  .progress li:hover::before { transform: scaleY(1.6); }
   .button:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
   .choice span:hover { background: rgb(203 194 255 / 0.18); }
   .choice input:checked + span:hover { background: var(--lavender); }
@@ -216,6 +221,7 @@ input::placeholder { color: #74729a; opacity: 1; }
 @media (max-width: 40rem) {
   .release { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .release__cover { max-width: 14rem; }
+  div.release__cover { display: none; }
   .inline-form { flex-direction: column; align-items: stretch; }
   .pairs__row { grid-template-columns: minmax(0, 1fr) auto; }
   .pairs__row input:nth-of-type(2) { grid-row: 2; grid-column: 1; }

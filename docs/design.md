@@ -28,7 +28,7 @@ If someone deletes the link, a similar title only counts as a hint, and the app 
 - **At most one Telegram post.** A release is taken off the queue before it's sent. If the connection drops halfway, the app says so and doesn't send it twice.
 - **The page follows the upload.** Title, description and hashtags come from the published video, not the draft.
 
-- **The guide is a helper, not decoration.** It says the next step in one line and looks at the thing you need. It loads after the page, is hidden from screen readers (they get the important lines as plain text), holds still for people who prefer less motion, and the page works the same without it.
+- **The guide is a helper, not decoration.** It says the next step in one line, looks at the thing you need, and explains any release or progress step you point at. It loads after the page, is hidden from screen readers (they get the important lines as plain text), holds still for people who prefer less motion, and the page works the same without it.
 
 ## Left out on purpose
 

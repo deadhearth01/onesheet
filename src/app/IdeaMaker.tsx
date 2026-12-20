@@ -4,7 +4,8 @@ import { type Idea, type Kind, type Language, LANGUAGES } from "../shared/types"
 import type { Pick } from "./App";
 import { api } from "./api";
 import { deal, gather } from "./deck";
-import { type Aside, GuideCharacter, GuideHeading, useGuide, useGuideState, useWideScreen } from "./guide";
+import type { Aside } from "./aside";
+import { GuideCharacter, GuideHeading, useGuide, useGuideState, useWideScreen } from "./guide";
 import { EXAMPLES } from "./examples";
 import { CopyIcon, ShuffleIcon } from "./icons";
 import { readMood } from "./mood";
@@ -274,7 +275,7 @@ export function Ideas({ maker, onPick }: { maker: Maker; onPick: (pick: Pick) =>
   if (!asked) return null;
   const title = <h2 id="ideas-title">Pick one for your {asked.kind === "song" ? "song" : "film"}</h2>;
   return (
-    <section className="ideas" ref={section} aria-busy={busy} aria-labelledby="ideas-title">
+    <section className="ideas" data-section="ideas" ref={section} aria-busy={busy} aria-labelledby="ideas-title">
       {!wide && title}
       <div className="section-head section-head--sticky">
         {wide ? title : <GuideHeading />}
