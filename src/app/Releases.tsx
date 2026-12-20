@@ -62,7 +62,7 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
       )}
       {unlocked && waiting && settings?.channel && (
         <p className="hint">
-          Checking {settings.channel.title} every 2 minutes.{" "}
+          Checking {settings.channel.title} every few seconds.{" "}
           {watch ? (watch.error ? `${watch.error} We'll keep trying.` : `Last checked ${timeAgo(watch.checkedAt)}.`) : ""}
         </p>
       )}

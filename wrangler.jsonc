@@ -9,7 +9,10 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/r/*"]
   },
-  // Looks for new uploads every two minutes.
+  // Looks at the channel every few seconds while a release waits.
+  "durable_objects": { "bindings": [{ "name": "WATCHER", "class_name": "Watcher" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Watcher"] }],
+  // The safety net: a full check every two minutes.
   "triggers": { "crons": ["*/2 * * * *"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "onesheet", "database_id": "8096dcf7-4630-458a-a33b-2cd723408ba4", "migrations_dir": "migrations" }

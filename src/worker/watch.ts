@@ -5,13 +5,19 @@ import { findMatch } from "./match";
 import * as store from "./store";
 import { postRelease, TelegramError } from "./telegram";
 import { DEFAULT_THEMES, themeFromCover } from "./theme";
-import { pickCover, readUploads, secondLook, type Upload } from "./youtube";
+import { newestOnPage, pickCover, readChannelFeed, readVideo, secondLook, type Upload } from "./youtube";
 
 /** Everything the two minute timer does. Each part can fail without stopping the others. */
 export async function runTimer(env: Bindings): Promise<void> {
   await attempt("check_channel", () => checkChannel(env));
+  await attempt("wake_watcher", () => wakeWatcher(env));
   await attempt("send_posts", () => sendQueuedPosts(env));
   await attempt("paint_page", () => paintNextPage(env));
+}
+
+/** Starts the every-few-seconds look, if it isn't running already. */
+export async function wakeWatcher(env: Bindings): Promise<void> {
+  if ((await store.listWaiting(env.DB)).length > 0) await env.WATCHER.getByName("studio").wake();
 }
 
 async function attempt(step: string, work: () => Promise<unknown>): Promise<void> {
@@ -24,12 +30,15 @@ async function attempt(step: string, work: () => Promise<unknown>): Promise<void
 
 const MINUTE = 60_000;
 
-/** Monid allows 200 free calls a day: look often in the first hour after a release is made, then every 10 minutes. */
+/**
+ * Monid allows 200 free calls a day, so ask often only while the upload is likely:
+ * every 45 seconds for 15 minutes after a release is made, every 4 minutes in the first hour, then every 10.
+ */
 export function isSecondLookDue(lastLook: string | null | undefined, newestRelease: string, now = Date.now()): boolean {
   if (!lastLook) return true;
-  const pause = now - Date.parse(newestRelease) < 60 * MINUTE ? 4 * MINUTE : 10 * MINUTE;
-  // The timer isn't exact, so allow half a minute of slack.
-  return now - Date.parse(lastLook) >= pause - MINUTE / 2;
+  const age = now - Date.parse(newestRelease);
+  const pause = age < 15 * MINUTE ? 0.75 * MINUTE : age < 60 * MINUTE ? 4 * MINUTE : 10 * MINUTE;
+  return now - Date.parse(lastLook) >= pause;
 }
 
 /** Reads the channel's newest uploads and publishes the page of any release they belong to. */
@@ -46,16 +55,20 @@ export async function checkChannel(env: Bindings, { askedByPerson = false } = {}
   let problem: string | null = null;
   let secondLookAt = report?.secondLookAt ?? null;
   try {
-    ({ uploads } = await readUploads(channel.id, env.MONID_API_KEY));
+    ({ uploads } = await readChannelFeed(channel.id));
   } catch (error) {
     problem = errorText(error);
     logEvent("channel_check_failed", { error: problem });
   }
 
   const isMissing = waiting.some(({ release }) => findMatch(release, uploads)?.by !== "link");
-  if (!problem && isMissing && (askedByPerson || isSecondLookDue(secondLookAt, newest))) {
-    const more = await secondLook(channel.id, env.MONID_API_KEY);
+  // The watcher asks Monid on its own schedule. The timer only steps in when that has gone quiet.
+  const watcherIsQuiet = Date.now() - Date.parse(secondLookAt ?? "1970-01-01") > 15 * MINUTE;
+  if (isMissing && (askedByPerson || watcherIsQuiet)) {
+    const more = await monidUploads(env, channel.id);
     const known = new Set(uploads.map(({ id }) => id));
+    // Monid answering means the check worked, even if YouTube's feed didn't.
+    if (more) problem = null;
     const extra = (more ?? []).filter(({ id }) => !known.has(id));
     if (extra.length > 0) logEvent("feed_is_behind", { missing: extra.length });
     uploads = [...extra, ...uploads];
@@ -64,6 +77,13 @@ export async function checkChannel(env: Bindings, { askedByPerson = false } = {}
   await store.saveWatchReport(env.DB, { checkedAt: new Date().toISOString(), error: problem, secondLookAt });
   if (problem) return;
 
+  await settle(env, waiting, uploads);
+}
+
+type Waiting = Awaited<ReturnType<typeof store.listWaiting>>;
+
+/** Publishes or suggests a match for every waiting release. */
+async function settle(env: Bindings, waiting: Waiting, uploads: Upload[]): Promise<void> {
   const taken = new Set(await store.listUsedVideoIds(env.DB));
   for (const { release, rejected } of waiting) {
     const match = findMatch(release, uploads, new Set([...taken, ...rejected]));
@@ -79,6 +99,76 @@ export async function checkChannel(env: Bindings, { askedByPerson = false } = {}
       await store.setCandidate(env.DB, release.slug, video);
     }
   }
+}
+
+/** What the quick look remembers between rounds. */
+export interface Glance {
+  round: number;
+  /** Videos already read, so each one costs a single extra request. */
+  readIds: string[];
+  askedMonidAt: string | null;
+}
+export const FIRST_GLANCE: Glance = { round: 0, readIds: [], askedMonidAt: null };
+
+/** How long until the next quick look: 5 seconds while an upload is likely, slower when a release waits for hours. */
+export function nextLookIn(newestRelease: string, now = Date.now()): number {
+  return now - Date.parse(newestRelease) < 3 * 60 * MINUTE ? 5_000 : 30_000;
+}
+
+/** Every call to Monid goes through here, so no path can run past its free limit. */
+async function monidUploads(env: Bindings, channelId: string): Promise<Upload[] | null> {
+  if (!env.MONID_API_KEY) return null;
+  if (!(await store.takeMonidCall(env.DB))) {
+    logEvent("monid_allowance_used");
+    return null;
+  }
+  return secondLook(channelId, env.MONID_API_KEY);
+}
+
+export interface Look {
+  memory: Glance;
+  /** Milliseconds until the next look, or null when nothing is waiting. */
+  wait: number | null;
+  isMonidDue: boolean;
+}
+
+/**
+ * The quick look: one request for the channel page, and only when a new video is on it, one more to read it.
+ * YouTube turns away about half of these requests from shared servers, so Monid is asked as well, on a slower beat.
+ */
+export async function glance(env: Bindings, memory: Glance): Promise<Look> {
+  const [{ channel }, waiting] = await Promise.all([store.readSettings(env.DB), store.listWaiting(env.DB)]);
+  const newest = waiting.at(-1)?.release.createdAt;
+  if (!channel || !newest) return { memory, wait: null, isMonidDue: false };
+  const next: Glance = { ...memory, round: memory.round + 1 };
+
+  // Shorts live on a tab of their own. They get every third look.
+  const tab = next.round % 3 === 0 ? "shorts" : "videos";
+  const onPage = await newestOnPage(channel.id, tab).catch(() => []);
+  const fresh = onPage.filter((id) => !memory.readIds.includes(id)).slice(0, 3);
+  const read = await Promise.all(fresh.map((id) => readVideo(id, tab === "shorts").catch(() => null)));
+  const uploads = read.filter((upload) => upload !== null);
+  await store.touchWatchReport(env.DB, false);
+  if (fresh.length > 0) logEvent("new_on_page", { fresh, read: uploads.map(({ id }) => id) });
+  if (uploads.length > 0) {
+    await settle(env, waiting, uploads);
+    next.readIds = [...uploads.map(({ id }) => id), ...memory.readIds].slice(0, 100);
+  }
+
+  const isUnread = uploads.length < fresh.length;
+  const sinceMonid = Date.now() - Date.parse(memory.askedMonidAt ?? "1970-01-01");
+  const isMonidDue = isSecondLookDue(memory.askedMonidAt, newest) || (isUnread && sinceMonid > 20_000);
+  if (isMonidDue) next.askedMonidAt = new Date().toISOString();
+  return { memory: next, wait: nextLookIn(newest), isMonidDue };
+}
+
+/** Asks Monid and checks everything it lists, so a description that was corrected after uploading counts too. */
+export async function askMonid(env: Bindings): Promise<void> {
+  const { channel } = await store.readSettings(env.DB);
+  if (!channel) return;
+  const uploads = await monidUploads(env, channel.id);
+  await store.touchWatchReport(env.DB, true);
+  if (uploads?.length) await settle(env, await store.listWaiting(env.DB), uploads);
 }
 
 /** Publishes the page, then posts it, then picks its colours. The page is useful even if a later step fails. */

@@ -60,6 +60,22 @@ export async function saveSettings(db: D1Database, change: Partial<StudioSetting
 export const readWatchReport = (db: D1Database) => readValue<WatchReport>(db, "watch");
 export const saveWatchReport = (db: D1Database, report: WatchReport) => writeValue(db, "watch", report);
 
+/** Updates only the times of the last looks, so a quick look and a full check can't undo each other. */
+export async function touchWatchReport(db: D1Database, askedMonid: boolean): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value) VALUES ('watch', json_object('checkedAt', ?1, 'error', NULL))
+       ON CONFLICT (key) DO UPDATE SET value = json_set(value, '$.checkedAt', ?1, '$.error', NULL)`,
+    )
+    .bind(new Date().toISOString())
+    .run();
+  if (!askedMonid) return;
+  await db
+    .prepare("UPDATE settings SET value = json_set(value, '$.secondLookAt', ?) WHERE key = 'watch'")
+    .bind(new Date().toISOString())
+    .run();
+}
+
 async function readValue<T>(db: D1Database, key: string): Promise<T | null> {
   const value = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first<string>("value");
   return value ? (JSON.parse(value) as T) : null;
@@ -260,9 +276,23 @@ export async function failStuckPosts(db: D1Database): Promise<void> {
     .run();
 }
 
-/** Counts one use of a shared daily allowance and returns today's total. */
-export async function countUse(db: D1Database, allowance: "ideas" | "sense"): Promise<number> {
-  const today = `${new Date().toISOString().slice(0, 10)} ${allowance}`;
+/** Monid's free limits are 200 calls a day and 50 an hour, both on UTC. Stop before reaching either. */
+const MONID_PER_DAY = 170;
+const MONID_PER_HOUR = 45;
+
+/** Takes one call from Monid's allowance. False means it's used up for now, so don't call. */
+export async function takeMonidCall(db: D1Database): Promise<boolean> {
+  if ((await countUse(db, "monid-hour", "hour")) > MONID_PER_HOUR) return false;
+  return (await countUse(db, "monid")) <= MONID_PER_DAY;
+}
+
+/** Counts one use of a shared allowance and returns the total for this day or hour. */
+export async function countUse(
+  db: D1Database,
+  allowance: "ideas" | "sense" | "monid" | "monid-hour",
+  period: "day" | "hour" = "day",
+): Promise<number> {
+  const today = `${new Date().toISOString().slice(0, period === "day" ? 10 : 13)} ${allowance}`;
   const count = await db
     .prepare(
       `INSERT INTO visitor_usage (day, count) VALUES (?, 1)

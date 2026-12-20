@@ -215,3 +215,76 @@ export async function pickCover(videoId: string): Promise<string> {
   const response = await fetch(best, { method: "HEAD" }).catch(() => null);
   return response?.ok ? best : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
+
+const PAGE_HEADERS = { "accept-language": "en", "user-agent": "Mozilla/5.0", cookie: "SOCS=CAI" };
+
+/** Feeds a page to `read` piece by piece until it returns true. YouTube's pages are over 1 MB, so stopping early matters. */
+async function scanPage(address: string, read: (piece: string) => boolean): Promise<void> {
+  const response = await fetch(address, { headers: PAGE_HEADERS, signal: AbortSignal.timeout(8_000) });
+  if (!response.ok || !response.body) throw new YouTubeError(`YouTube's page didn't load (${response.status}).`);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || read(value)) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/** Collects video ids from thumbnails as a page streams in. Returns true once it has enough. */
+export function videoIdCollector(ids: Set<string>, enough = 3): (piece: string) => boolean {
+  let tail = "";
+  return (piece) => {
+    const text = tail + piece;
+    tail = text.slice(-40);
+    if (text.includes("/vi/")) for (const [, id = ""] of text.matchAll(/\/vi\/([\w-]{11})\//g)) ids.add(id);
+    return ids.size >= enough;
+  };
+}
+
+/** The newest videos on the channel's own page. New uploads show up here well before they reach the feed. */
+export async function newestOnPage(channelId: string, tab: "videos" | "shorts"): Promise<string[]> {
+  const ids = new Set<string>();
+  await scanPage(`https://www.youtube.com/channel/${channelId}/${tab}`, videoIdCollector(ids));
+  return [...ids];
+}
+
+type Details = Pick<Upload, "title" | "publishedAt"> & { description: string };
+
+/** Picks title, description and publish time out of a video's page as it streams in. */
+export function detailsCollector(done: (details: Details) => void): (piece: string) => boolean {
+  const marker = '"shortDescription":"';
+  let text = "";
+  return (piece) => {
+    text += piece;
+    // The title comes just before the description, and the date a little after. Nothing earlier is needed.
+    if (!text.includes(marker)) {
+      text = text.slice(-8_000);
+      return false;
+    }
+    const value = (pattern: RegExp) => {
+      const match = pattern.exec(text)?.[1];
+      return match === undefined ? null : (JSON.parse(`"${match}"`) as string);
+    };
+    const title = value(/"title":"((?:[^"\\]|\\.)*)","lengthSeconds"/);
+    const description = value(/"shortDescription":"((?:[^"\\]|\\.)*)"/);
+    const publishedAt = value(/"publishDate":"([^"]+)"/);
+    if (title === null || description === null || publishedAt === null) return text.length > 400_000;
+    done({ title, description, publishedAt });
+    return true;
+  };
+}
+
+/** One video, from its own page. Null when YouTube doesn't show us all of it. */
+export async function readVideo(id: string, isShort: boolean): Promise<Upload | null> {
+  let upload: Upload | null = null;
+  await scanPage(
+    `https://www.youtube.com/watch?v=${id}`,
+    detailsCollector((details) => {
+      upload = { id, isShort, ...details };
+    }),
+  );
+  return upload;
+}

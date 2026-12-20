@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseChannelInput, parseFeed, parseVideoUrl, readUploads, secondLook } from "../src/worker/youtube";
+import { detailsCollector, parseChannelInput, parseFeed, parseVideoUrl, readUploads, secondLook, videoIdCollector } from "../src/worker/youtube";
 
 const ID = "UCSMOQeBJ2RAnuFungnQOxLg";
 
@@ -75,5 +75,28 @@ describe("readUploads", () => {
     vi.stubGlobal("fetch", answer(() => new Response("limit", { status: 429 })));
     expect(await secondLook(ID, "key")).toBeNull();
     expect(await secondLook(ID)).toBeNull();
+  });
+});
+
+describe("reading YouTube's pages piece by piece", () => {
+  const pieces = (text: string, size: number) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) ?? [];
+
+  it("finds the only video of a small channel, even when its id is cut in half", () => {
+    for (const size of [5, 17, 400]) {
+      const ids = new Set<string>();
+      const read = videoIdCollector(ids);
+      for (const piece of pieces(`${"x".repeat(300)}https://i.ytimg.com/vi/E2emaKpeJ8g/hq720.jpg ${"y".repeat(300)}`, size)) read(piece);
+      expect([...ids]).toEqual(["E2emaKpeJ8g"]);
+    }
+  });
+
+  it("reads title, description and date, with quotes, line breaks and Telugu", () => {
+    const page = `${"z".repeat(20_000)}"videoDetails":{"title":"Say \\"వాన\\"","lengthSeconds":"17","shortDescription":"One\\n\\nhttps://x.dev/r/a-b2c3","x":1}${"w".repeat(9_000)}"publishDate":"2026-12-20T07:34:36-08:00"`;
+    for (const size of [7, 1000, 50_000]) {
+      const found: unknown[] = [];
+      const read = detailsCollector((details) => found.push(details));
+      pieces(page, size).some(read);
+      expect(found).toEqual([{ title: 'Say "వాన"', description: "One\n\nhttps://x.dev/r/a-b2c3", publishedAt: "2026-12-20T07:34:36-08:00" }]);
+    }
   });
 });

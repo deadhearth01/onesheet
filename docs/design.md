@@ -23,7 +23,7 @@ If someone deletes the link, a similar title only counts as a hint, and the app 
 ## Choices
 
 - **Cloudflare instead of Vercel.** The free Vercel plan checks at most every 15 minutes. Cloudflare's free plan can check every 2 minutes and includes the database.
-- **YouTube's public feed instead of the official API.** It needs no key and includes the full description. It has outages, and even when it loads it can miss a new video for many minutes. So if the expected upload isn't there, the app also asks Monid's free endpoint, spaced out to stay inside its daily limit. If both miss it, you can paste the video link yourself.
+- **YouTube's public feed instead of the official API.** It needs no key and includes the full description. It has outages, and even when it loads it can miss a new video for many minutes. So while a release waits, a Durable Object also looks at the channel's own page every 5 seconds, because new videos show up there first. YouTube turns away about half of those requests from shared servers, so Monid's free endpoint is asked too: every 45 seconds at first, then less often. A counter stops all Monid calls at 170 a day and 45 an hour, before its free limits of 200 and 50. If everything misses it, you can paste the video link yourself.
 - **Free AI only.** Model names always get `:free` added, so a call stops at the limit and can't be billed. Cloudflare's own AI takes over if the main one fails.
 - **At most one Telegram post.** A release is taken off the queue before it's sent. If the connection drops halfway, the app says so and doesn't send it twice.
 - **The page follows the upload.** Title, description and hashtags come from the published video, not the draft.

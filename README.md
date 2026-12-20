@@ -8,7 +8,7 @@ From a song or film idea to an announced release, with one manual step: uploadin
 
 1. **Get ideas.** Type one sentence, like "a Telugu song about the last train". The app works out song or film, and English, Telugu or Hindi. You get 6 cards, each with a YouTube title, description and hashtags. Shuffle deals 6 new ones. No idea at all? **Surprise me** invents one.
 2. **Confirm and copy.** Edit the text if you like. The app adds a link to the release page, which already exists as a "Coming soon" page.
-3. **Upload to YouTube.** The app checks your channel every 2 minutes.
+3. **Upload to YouTube.** The app looks at your channel every few seconds, even with the site closed.
 4. **The page goes live by itself.** It takes the cover, title, description and hashtags from the upload, and picks its colours from the cover. Songs look like a record sleeve, films like a cinema poster.
 5. **Telegram gets the link.** Cover, title and an "Open release page" button, posted once.
 
@@ -69,7 +69,7 @@ npm run check   # types and tests
 
 ## How it's built
 
-Cloudflare Workers, D1 (database), Cron Triggers (the timer) and Workers AI (backup writer), with Hono on the server and React for the studio screen. Release pages are plain HTML from the server, so links preview properly in Telegram and WhatsApp.
+Cloudflare Workers, D1 (database), a Durable Object (the every-few-seconds watcher), Cron Triggers (its safety net) and Workers AI (backup writer), with Hono on the server and React for the studio screen. Release pages are plain HTML from the server, so links preview properly in Telegram and WhatsApp.
 
 ```
 src/app       studio screen and the guide character

@@ -11,7 +11,7 @@ import { sense, senseRequest } from "./sense";
 import * as store from "./store";
 import { inventTopic, surpriseRequest } from "./surprise";
 import { findGroups, sendTest, TelegramError } from "./telegram";
-import { checkChannel, goLive, runTimer, sendPost } from "./watch";
+import { checkChannel, goLive, runTimer, sendPost, wakeWatcher } from "./watch";
 import { lookupVideo, resolveChannel, YouTubeError } from "./youtube";
 
 /** Visitors without the passcode share this many idea requests a day, so the studio never runs out. */
@@ -174,6 +174,7 @@ app.post("/api/releases", async (c) => {
     links: settings.links,
   });
   const url = releaseUrl(siteUrl(c.env), release.slug);
+  c.executionCtx.waitUntil(wakeWatcher(c.env));
   return c.json({ release, url, youtubeDescription: youtubeDescription(release, url) }, 201);
 });
 
@@ -193,6 +194,7 @@ app.post("/api/releases/check", async (c) => {
   const { channel } = await store.readSettings(c.env.DB);
   if (!channel) throw new HTTPException(422, { message: "Save your YouTube channel in Settings first." });
   await checkChannel(c.env, { askedByPerson: true });
+  c.executionCtx.waitUntil(wakeWatcher(c.env));
   return c.json({ releases: await store.listReleases(c.env.DB, { liveOnly: false }), watch: await store.readWatchReport(c.env.DB) });
 });
 
@@ -251,6 +253,8 @@ app.post("/api/settings/telegram/test", async (c) => {
 });
 
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+
+export { Watcher } from "./watcher";
 
 export default {
   fetch: app.fetch,

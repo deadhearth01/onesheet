@@ -19,7 +19,7 @@ export interface Pick {
 
 type Open = { name: "settings" } | { name: "unlock" } | { name: "use"; pick: Pick } | null;
 
-const REFRESH_MS = 10_000;
+const REFRESH_MS = 5_000;
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
