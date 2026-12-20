@@ -7,13 +7,17 @@ import { isUnlocked, lock, unlock } from "./auth";
 import { type Bindings, errorText, logEvent, siteUrl } from "./env";
 import { ideaRequest, NoIdeasError, writeIdeas } from "./ideas";
 import { renderMissingPage, renderReleasePage } from "./page/render";
+import { sense, senseRequest } from "./sense";
 import * as store from "./store";
+import { inventTopic, surpriseRequest } from "./surprise";
 import { findGroups, sendTest, TelegramError } from "./telegram";
 import { checkChannel, goLive, runTimer, sendPost } from "./watch";
 import { lookupVideo, resolveChannel, YouTubeError } from "./youtube";
 
 /** Visitors without the passcode share this many idea requests a day, so the studio never runs out. */
 const VISITOR_IDEAS_PER_DAY = 150;
+/** Reactions are tiny, but they share Cloudflare's free allowance with the backup idea writer. */
+const REACTIONS_PER_DAY = 900;
 
 const credits = z
   .array(z.object({ role: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120) }))
@@ -106,10 +110,34 @@ app.post("/api/ideas", async (c) => {
   const request = await body(c.req.raw, ideaRequest);
   const { success } = await c.env.IDEAS_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
   if (!success) throw new HTTPException(429, { message: "That's a lot of shuffling. Wait a minute, then try again." });
-  if (!(await isUnlocked(c)) && (await store.countVisitorIdea(c.env.DB)) > VISITOR_IDEAS_PER_DAY) {
+  if (!(await isUnlocked(c)) && (await store.countUse(c.env.DB, "ideas")) > VISITOR_IDEAS_PER_DAY) {
     throw new HTTPException(429, { message: "Today's free ideas for visitors are used up. They reset at midnight UTC." });
   }
   return c.json({ ideas: await writeIdeas(c.env, request) });
+});
+
+/** The guide's reaction to a half-typed idea. Nothing is stored, and any problem just means no remark. */
+app.post("/api/sense", async (c) => {
+  const request = await body(c.req.raw, senseRequest);
+  const { success } = await c.env.SENSE_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+  if (!success || (await store.countUse(c.env.DB, "sense")) > REACTIONS_PER_DAY) return c.json({ sense: null });
+  const reaction = await sense(c.env, request).catch((error: unknown) => {
+    logEvent("sense_failed", { error: errorText(error) });
+    return null;
+  });
+  return c.json({ sense: reaction });
+});
+
+/** A topic for "Surprise me". Without one, the page falls back to its own examples. */
+app.post("/api/surprise", async (c) => {
+  const request = await body(c.req.raw, surpriseRequest);
+  const { success } = await c.env.SENSE_LIMIT.limit({ key: c.req.header("cf-connecting-ip") ?? "local" });
+  if (!success || (await store.countUse(c.env.DB, "sense")) > REACTIONS_PER_DAY) return c.json({ topic: null });
+  const topic = await inventTopic(c.env, request).catch((error: unknown) => {
+    logEvent("surprise_failed", { error: errorText(error) });
+    return null;
+  });
+  return c.json({ topic });
 });
 
 app.get("/api/releases", async (c) => {

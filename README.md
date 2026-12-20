@@ -4,23 +4,31 @@ From a song or film idea to an announced release, with one manual step: uploadin
 
 **Live:** https://onesheet.jagadesh-account.workers.dev
 
-![The studio screen: one text box, and the guide character standing behind a film projector](docs/home.webp)
+![The studio screen: one text box, and the guide character standing behind a cassette player](docs/home.webp)
 
-1. **Get ideas.** Type one sentence, like "a Telugu song about the last train". The app works out song or film, and English, Telugu or Hindi. You get 6 cards, each with a YouTube title, description and hashtags. Shuffle deals 6 new ones.
+1. **Get ideas.** Type one sentence, like "a Telugu song about the last train". The app works out song or film, and English, Telugu or Hindi. You get 6 cards, each with a YouTube title, description and hashtags. Shuffle deals 6 new ones. No idea at all? **Surprise me** invents one.
 2. **Confirm and copy.** Edit the text if you like. The app adds a link to the release page, which already exists as a "Coming soon" page.
 3. **Upload to YouTube.** The app checks your channel every 2 minutes.
 4. **The page goes live by itself.** It takes the cover, title, description and hashtags from the upload, and picks its colours from the cover. Songs look like a record sleeve, films like a cinema poster.
 5. **Telegram gets the link.** Cover, title and an "Open release page" button, posted once.
 
-A character keeps you company on the way. It watches your cursor and your typing, reacts to what you write ("ghost" scares it), and tells you the next step in one line.
+### The guide
+
+A character keeps you company and tells you the next step in one line. It also pays attention:
+
+- **You:** it follows your cursor, reads along as you type, spots slips like "flim", and reacts to what your idea is about.
+- **The page:** it explains any release or progress step you point at, and notices a lost connection, a low battery or a tab you came back to.
+- **The world:** it knows the time of day, the weekday, a few holidays and tonight's moon. Pick it up and let go, and gravity does the rest.
+
+When you pause while typing, the sentence goes to Cloudflare's AI for a one-line reaction. It isn't stored.
 
 Anyone can get ideas. Publishing, posting and Settings need the studio passcode.
 
-| Six ideas, one guide | A finished release page |
-| --- | --- |
-| ![Six idea cards with the guide walking beside them](docs/ideas.webp) | ![A film release page coloured from its cover](docs/release.webp) |
+| Writing | Six ideas | A finished release page |
+| --- | --- | --- |
+| ![The guide in the middle of spreading colour while ideas are written](docs/writing.webp) | ![Six idea cards with the guide beside them](docs/ideas.webp) | ![A film release page coloured from its cover](docs/release.webp) |
 
-The release page on the right uses [Spring](https://studio.blender.org/projects/spring/) by Blender Studio (CC BY) as test footage.
+The release page uses [Spring](https://studio.blender.org/projects/spring/) by Blender Studio (CC BY) as test footage.
 
 ## Run it
 

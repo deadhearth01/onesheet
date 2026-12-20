@@ -30,6 +30,9 @@ If someone deletes the link, a similar title only counts as a hint, and the app 
 
 - **The guide is a helper, not decoration.** It says the next step in one line, looks at the thing you need, and explains any release or progress step you point at. It loads after the page, is hidden from screen readers (they get the important lines as plain text), holds still for people who prefer less motion, and the page works the same without it.
 
+- **Two kinds of understanding.** Instant reactions (typos, mood words, cursor, clock, moon) run in the browser with plain rules, so they never lag. Deeper ones come from a small AI model after a pause. If the AI is slow or out of free use, the plain rules still carry the character.
+- **One body, moved by physics.** Every reaction pushes springs or gravity instead of starting an animation, so movements blend and the character never jumps or reloads.
+
 ## Left out on purpose
 
 Discord, more than one channel, separate user accounts, and editing a page's text after it goes live.

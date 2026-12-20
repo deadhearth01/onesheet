@@ -260,9 +260,9 @@ export async function failStuckPosts(db: D1Database): Promise<void> {
     .run();
 }
 
-/** Counts one request from a visitor without the passcode and returns today's total. */
-export async function countVisitorIdea(db: D1Database): Promise<number> {
-  const today = new Date().toISOString().slice(0, 10);
+/** Counts one use of a shared daily allowance and returns today's total. */
+export async function countUse(db: D1Database, allowance: "ideas" | "sense"): Promise<number> {
+  const today = `${new Date().toISOString().slice(0, 10)} ${allowance}`;
   const count = await db
     .prepare(
       `INSERT INTO visitor_usage (day, count) VALUES (?, 1)

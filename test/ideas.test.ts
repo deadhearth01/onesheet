@@ -31,8 +31,8 @@ describe("freeModel", () => {
 
 describe("buildMessages", () => {
   it("tells the writer which titles to avoid", () => {
-    const [, user] = buildMessages({ topic: "rain", kind: "song", language: "Telugu", avoid: ["Old title"] });
-    expect(user?.content).toContain("- Old title");
-    expect(user?.content).toContain("Telugu script");
+    const { user } = buildMessages({ topic: "rain", kind: "song", language: "Telugu", avoid: ["Old title"] });
+    expect(user).toContain("- Old title");
+    expect(user).toContain("Telugu script");
   });
 });

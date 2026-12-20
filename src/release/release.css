@@ -31,7 +31,7 @@ a, button { color: inherit; font: inherit; touch-action: manipulation; }
 .page > .glow.is-painted { opacity: 0.32; }
 
 /* The sleeve: cover art with a paper belt around it, like the obi strip on a Japanese record. */
-.sleeve { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.sleeve { display: grid; grid-template-columns: auto minmax(0, 1fr); border-radius: clamp(1.5rem, 2.6vw, 2.25rem); overflow: clip; }
 .belt {
   grid-area: 1 / 1;
   writing-mode: vertical-rl;
@@ -65,8 +65,8 @@ a, button { color: inherit; font: inherit; touch-action: manipulation; }
   padding: 0;
 }
 .play { font-size: 1.25rem; font-weight: 700; line-height: 1; color: var(--belt-ink); }
-.play::before { content: ""; position: absolute; right: 0; bottom: 0; width: 8.5rem; height: 4rem; background: var(--belt); transition: width 200ms ease; }
-.play { padding: 0 1.75rem 1.4rem 0; }
+.play::before { content: ""; position: absolute; right: 1rem; bottom: 1rem; width: 8rem; height: 3.75rem; border-radius: 99px; background: var(--belt); transition: width 200ms ease; }
+.play { padding: 0 2.6rem 2.2rem 0; }
 .play svg { position: relative; width: 1.35rem; height: 1.35rem; }
 .play:focus-visible { outline-offset: -6px; }
 .play { z-index: 0; }
@@ -74,11 +74,11 @@ a, button { color: inherit; font: inherit; touch-action: manipulation; }
 .screen--empty { background: color-mix(in oklab, var(--sheet), var(--ink) 9%); display: grid; align-content: end; justify-items: center; padding: clamp(1.25rem, 3vw, 2.5rem); text-align: center; color: var(--soft); }
 .wash { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
 .wash.is-painted { opacity: 1; }
-.pause { position: absolute; right: 0; bottom: 0; min-height: 2.9rem; padding: 0.4rem 1.25rem; border: 0; background: var(--sheet); color: var(--ink); font-weight: 650; cursor: pointer; }
+.pause { position: absolute; right: 1rem; bottom: 1rem; border-radius: 99px; min-height: 2.9rem; padding: 0.4rem 1.25rem; border: 0; background: var(--sheet); color: var(--ink); font-weight: 650; cursor: pointer; }
 .pause[hidden] { display: none; }
 .pause:focus-visible { outline-offset: -6px; }
 .screen .object { position: absolute; inset: 3% 0 auto; margin-inline: auto; width: auto; height: 80%; object-fit: contain; }
-.screen--empty p { position: relative; max-width: 26ch; padding: 0.85rem 1.35rem; background: var(--sheet); color: var(--ink); font-size: 1.375rem; line-height: 1.35; text-wrap: balance; }
+.screen--empty p { position: relative; max-width: 26ch; padding: 0.85rem 1.5rem; border-radius: 1.5rem; background: var(--sheet); color: var(--ink); font-size: 1.375rem; line-height: 1.35; text-wrap: balance; }
 
 .title { font-weight: 750; font-stretch: 116%; font-size: clamp(2.25rem, 5.6vw, 4.75rem); line-height: 1.04; letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: break-word; }
 .title--short { font-size: clamp(2.75rem, 8.4vw, 7.25rem); line-height: 0.98; }
@@ -115,7 +115,7 @@ a, button { color: inherit; font: inherit; touch-action: manipulation; }
 .credits dt { color: var(--soft); font-size: 1rem; line-height: 1.3; }
 .credits dd { font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
 
-@media (hover: hover) and (min-width: 48rem) { .play:hover::before { width: 10rem; } }
+@media (hover: hover) and (min-width: 48rem) { .play:hover::before { width: 9rem; } }
 
 /* Films read like a cinema poster: centred title, then a tall condensed credit block at the foot. */
 .page--film .title { text-align: center; font-stretch: 75%; font-weight: 700; font-size: clamp(3.25rem, 10vw, 8.5rem); line-height: 0.94; letter-spacing: 0; }
@@ -142,19 +142,21 @@ a, button { color: inherit; font: inherit; touch-action: manipulation; }
 .page--missing h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.05; }
 
 @media (max-width: 47.99rem) {
-  .page { padding-top: 0; padding-inline: 0; }
-  .page > :not(.sleeve) { padding-inline: 1.25rem; }
+  .page { padding: 0.75rem 0 2rem; }
+  .page > .sleeve { width: calc(100% - 1.5rem); }
+  .page > :not(.sleeve) { padding-inline: 1.5rem; }
   .sleeve { grid-template-columns: minmax(0, 1fr); }
   .screen { grid-area: 1 / 1; }
   .belt { grid-area: 2 / 1; writing-mode: horizontal-tb; padding: 0.7rem 1.25rem; gap: 1rem; font-size: 1rem; }
   .details { grid-template-columns: minmax(0, 1fr); }
   .page > .glow { padding: 0; height: 34rem; }
-  .play { font-size: 1.0625rem; padding: 0 1.1rem 0.95rem 0; }
-  .play::before { width: 6.25rem; height: 2.9rem; }
+  .play { font-size: 1.0625rem; padding: 0 1.75rem 1.6rem 0; }
+  .play::before { right: 0.6rem; bottom: 0.6rem; width: 6.25rem; height: 2.9rem; }
   .play svg { width: 1.1rem; height: 1.1rem; }
   .page--film .credits div { white-space: normal; }
   .screen--empty { aspect-ratio: 1; }
   .screen--empty p { font-size: 1.125rem; }
+  .pause { top: 0.6rem; right: 0.6rem; bottom: auto; min-height: 2.5rem; font-size: 1rem; }
   .page--short .screen { max-height: 78svh; }
   @keyframes slip-on { from { transform: translateY(-100%); opacity: 0; } }
   .belt { z-index: -1; }

@@ -1,4 +1,5 @@
 import {
+  type PointerEvent as ReactPointerEvent,
   type ComponentType,
   createContext,
   type ReactNode,
@@ -11,17 +12,22 @@ import {
 } from "react";
 import type { FeelingName, VisiStore } from "visi-react";
 import type { Aside, Move } from "./aside";
-import { Body, Glide } from "./motion";
+import { Body } from "./motion";
+import { startSenses } from "./senses";
 import type { Section } from "./talk";
+import { greeting } from "./world";
 
 /** Steps in the job. Each one has a fixed face and line, and screen readers hear the important ones. */
 export type Moment =
-  | "hello"
+  | "settings"
+  | "sign-in"
   | "song"
   | "film"
   | "English"
   | "Telugu"
   | "Hindi"
+  | "surprise"
+  | "surprised"
   | "writing"
   | "ideas"
   | "shuffling"
@@ -44,12 +50,15 @@ interface Reaction {
 }
 
 const REACTIONS: Record<Moment, Reaction> = {
-  hello: { line: "Hi! Tell me what you’re making.", feeling: "delighted", hold: 2, activity: "idle", move: "hop" },
+  settings: { line: "Channel first, then Telegram. Easy.", feeling: "warm", hold: 4, activity: "listen", move: "sway" },
+  "sign-in": { line: "Psst. What’s the passcode?", feeling: "curious", hold: 4, activity: "listen", move: "sway" },
   song: { line: "A song! Turn it up.", feeling: "delighted", hold: 2, activity: "listen", move: "hop" },
   film: { line: "A film! Lights down.", feeling: "curious", hold: 2.5, activity: "listen", move: "bow" },
   English: { line: "English it is!", feeling: "warm", hold: 2.5, activity: "listen", move: "sway" },
   Telugu: { line: "నమస్కారం! Telugu it is.", feeling: "delighted", hold: 3, activity: "listen", move: "bow" },
   Hindi: { line: "नमस्ते! Hindi it is.", feeling: "warm", hold: 3, activity: "listen", move: "bow" },
+  surprise: { line: "Ooh! Let me think of one for you…", feeling: "delighted", hold: 6, activity: "idle", move: "hop", announce: true },
+  surprised: { line: "How about this? Let’s see what it could be!", feeling: "delighted", hold: 4, activity: "idle", move: "hop" },
   writing: { line: "Writing 6 ideas. Give me 10 seconds.", feeling: "curious", hold: 60, activity: "work", announce: true },
   ideas: { line: "Ta-da! Copy one, or shuffle.", feeling: "delighted", hold: 3, activity: "idle", move: "hop", announce: true },
   shuffling: { line: "Shuffling. 6 new ones coming.", feeling: "curious", hold: 60, activity: "work", announce: true },
@@ -82,15 +91,20 @@ interface Point {
   y: number;
 }
 
+// The character lives outside React's hot updates, so while developing, reload instead of mixing old and new code.
+if (import.meta.hot) import.meta.hot.accept(() => location.reload());
+
 /** Everything the character knows, kept outside React so cursor moves never re-render the page. */
-class GuideMind {
+export class GuideMind {
   visi: VisiStore | null = null;
   attention: Point | null = null;
   private busy = false;
   private spokeAt = 0;
+  private quietUntil = 0;
   private heldUntil = 0;
   private followers = new Set<() => void>();
   private movers = new Set<(move: Move) => void>();
+  private bodies = new Set<Body>();
   private setLine: (line: string, announce: boolean) => void = () => undefined;
 
   connect(setLine: (line: string, announce: boolean) => void): void {
@@ -101,6 +115,8 @@ class GuideMind {
     const { line, feeling, hold, activity, move, announce = false } = REACTIONS[moment];
     this.busy = activity === "work";
     this.spokeAt = performance.now();
+    // Important news gets a moment before small reactions may talk over it.
+    this.quietUntil = announce ? this.spokeAt + 2200 : 0;
     this.setLine(line, announce);
     if (activity === "work") this.visi?.work();
     else if (activity === "listen") this.visi?.listen();
@@ -111,7 +127,7 @@ class GuideMind {
 
   aside = ({ line, feeling, hold = 2.5, accent, move }: Aside): void => {
     // Don't chatter over real work.
-    if (this.busy) return;
+    if (this.busy || performance.now() < this.quietUntil) return;
     if (line) {
       this.spokeAt = performance.now();
       this.setLine(line, false);
@@ -122,6 +138,12 @@ class GuideMind {
       this.visi?.accent(accent);
     }
     if (move) this.move(move);
+  };
+
+  /** Changes the line without changing what it's doing, even in the middle of work. */
+  narrate = (line: string): void => {
+    this.setLine(line, false);
+    this.move("sway");
   };
 
   /** Small talk for quiet moments. It never interrupts something said in the last few seconds. */
@@ -154,6 +176,24 @@ class GuideMind {
     return () => void this.movers.delete(act);
   }
 
+  /** Bodies that can be picked up, dropped and dragged along. */
+  addBody(body: Body): () => void {
+    this.bodies.add(body);
+    return () => void this.bodies.delete(body);
+  }
+
+  hold(x: number, y: number): void {
+    for (const body of this.bodies) body.hold(x, y);
+  }
+
+  drop(): void {
+    for (const body of this.bodies) body.drop();
+  }
+
+  drag(speed: number): void {
+    for (const body of this.bodies) body.drag(speed);
+  }
+
   private move(move: Move): void {
     for (const act of this.movers) act(move);
   }
@@ -173,7 +213,7 @@ export const useGuideState = () => useContext(StateContext);
 export function GuideProvider({ children }: { children: ReactNode }) {
   const [mind] = useState(() => new GuideMind());
   const [puppet, setPuppet] = useState<GuideState["puppet"]>(null);
-  const [line, setLine] = useState(REACTIONS.hello.line);
+  const [line, setLine] = useState(() => greeting(new Date()).line ?? "");
   const [news, setNews] = useState("");
 
   useEffect(() => {
@@ -186,13 +226,13 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     import("visi-react")
       .then(({ createVisi, Visi }) => {
         if (cancelled) return;
-        const visi = createVisi({ head: "big", body: "mountain", restingMood: "warm", spikiness: 0.3, followPointer: false });
+        const visi = createVisi({ head: "big", body: "mountain", restingMood: "warm", spikiness: 0.3, followPointer: false, ballWhileWorking: false });
         mind.visi = visi;
         setPuppet({ visi, Visi });
-        mind.react("hello");
+        mind.aside(greeting(new Date()));
       })
       .catch(() => undefined);
-    const stopSenses = followCursor(mind);
+    const stopSenses = startSenses(mind);
     return () => {
       cancelled = true;
       stopSenses();
@@ -210,80 +250,6 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       </StateContext>
     </MindContext>
   );
-}
-
-const DIZZY_TURNS = 7;
-const BORED_AFTER_MS = 30_000;
-
-/** Eyes on the cursor, plus two small jokes: shaking the mouse makes it dizzy, and doing nothing bores it. */
-function followCursor(mind: GuideMind): () => void {
-  let frame = 0;
-  let last: Point | null = null;
-  let direction = 0;
-  let turns: number[] = [];
-  let dizzyUntil = 0;
-  let bored = false;
-  let boredTimer = 0;
-
-  const wake = () => {
-    if (bored) mind.aside({ line: "There you are!", feeling: "delighted", move: "hop" });
-    bored = false;
-    clearTimeout(boredTimer);
-    boredTimer = window.setTimeout(() => {
-      bored = true;
-      mind.aside({ line: "Still there? I’ll wait.", feeling: "docile", hold: 600 });
-    }, BORED_AFTER_MS);
-  };
-
-  const onMove = (event: PointerEvent) => {
-    wake();
-    const point = { x: event.clientX, y: event.clientY };
-    const step = point.x - (last?.x ?? point.x);
-    if (Math.abs(step) > 18 && Math.sign(step) !== direction) {
-      const now = performance.now();
-      direction = Math.sign(step);
-      turns = [...turns.filter((at) => now - at < 900), now];
-      if (turns.length >= DIZZY_TURNS && now > dizzyUntil) {
-        dizzyUntil = now + 8000;
-        mind.aside({ line: "Whoa, I’m getting dizzy!", feeling: "startled", hold: 2, move: "wobble" });
-      }
-    }
-    last = point;
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => mind.look(point));
-  };
-
-  // Any field someone opens or edits gets its full attention. The topic box does its own, finer tracking.
-  const onField = (event: Event) => {
-    const field = event.target;
-    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.id === "topic") return;
-    if (field.type === "radio") return;
-    mind.lookAt(field, 1400);
-    mind.aside(event.type === "input" ? { move: "tap" } : { accent: "tilt" });
-  };
-
-  // Without a mouse, scrolling is the best sign of where someone is looking.
-  const onScroll = () => {
-    if (matchMedia("(hover: none)").matches) mind.look({ x: innerWidth / 2, y: innerHeight * 0.65 });
-  };
-
-  document.addEventListener("focusin", onField);
-  window.addEventListener("scroll", onScroll, { passive: true });
-  document.addEventListener("input", onField);
-  window.addEventListener("pointermove", onMove, { passive: true });
-  window.addEventListener("pointerdown", onMove, { passive: true });
-  window.addEventListener("keydown", wake);
-  wake();
-  return () => {
-    document.removeEventListener("focusin", onField);
-    window.removeEventListener("scroll", onScroll);
-    document.removeEventListener("input", onField);
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerdown", onMove);
-    window.removeEventListener("keydown", wake);
-    clearTimeout(boredTimer);
-    cancelAnimationFrame(frame);
-  };
 }
 
 /** Draws the character. It fills the element's box and has no background of its own. */
@@ -309,6 +275,7 @@ export function GuideFigure({ className = "" }: { className?: string }) {
       gaze.current.style.transform = `translate(${x * frame.width * 0.5}px, ${y * frame.height * 0.5}px)`;
       if (!still.matches) body.leanTo(x);
     };
+    const removeBody = still.matches ? () => undefined : mind.addBody(body);
     const stopLooking = mind.onLook(follow);
     const stopMoving = mind.onMove((move) => {
       if (!still.matches) body.move(move);
@@ -316,6 +283,7 @@ export function GuideFigure({ className = "" }: { className?: string }) {
     return () => {
       stopLooking();
       stopMoving();
+      removeBody();
       body.stop();
     };
   }, [mind]);
@@ -336,16 +304,44 @@ const POKES: Aside[] = [
   { line: "Okay, okay. Back to work!", feeling: "disdainful", hold: 2, move: "wobble" },
 ];
 
-/** The full character. Poking it is a real button, so it works from the keyboard too. */
+/** The full character. Click to poke it, or pick it up and let gravity do the rest. */
 export function GuideCharacter() {
   const mind = useGuide();
   const pokes = useRef(0);
+  const grab = useRef<{ x: number; y: number; size: number; carried: boolean } | null>(null);
+
+  const onMove = (event: ReactPointerEvent) => {
+    const hand = grab.current;
+    if (!hand) return;
+    const x = event.clientX - hand.x;
+    const y = event.clientY - hand.y;
+    if (!hand.carried && Math.hypot(x, y) < 8) return;
+    if (!hand.carried) mind.aside({ line: "Hey! I’m afraid of heights!", feeling: "startled", hold: 30 });
+    hand.carried = true;
+    mind.hold((x / hand.size) * 100, (y / hand.size) * 100);
+  };
+  const letGo = () => {
+    if (!grab.current?.carried) return;
+    mind.drop();
+    mind.aside({ line: "Oof. Yep, gravity still works.", feeling: "unsure", hold: 2.5 });
+  };
+
   return (
     <button
       type="button"
       className="scene__guide"
       aria-label="Poke the guide"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        grab.current = { x: event.clientX, y: event.clientY, size: event.currentTarget.offsetWidth, carried: false };
+      }}
+      onPointerMove={onMove}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
       onClick={() => {
+        const wasCarried = grab.current?.carried;
+        grab.current = null;
+        if (wasCarried) return;
         mind.aside(POKES[pokes.current % POKES.length] ?? {});
         pokes.current += 1;
       }}
@@ -368,58 +364,7 @@ export function useWideScreen(): boolean {
   return wide;
 }
 
-/**
- * Below the hero the guide walks beside the page in a lane of its own, level with the cursor.
- * It steps aside while the big one in the hero is still in view.
- */
-export function Companion({ hero, hidden }: { hero: RefObject<HTMLElement | null>; hidden: boolean }) {
-  const mind = useGuide();
-  const { line } = useGuideState();
-  const walker = useRef<HTMLDivElement>(null);
-  const [onStage, setOnStage] = useState(false);
-
-  useEffect(() => {
-    if (!hero.current) return;
-    const watcher = new IntersectionObserver(([entry]) => setOnStage((entry?.intersectionRatio ?? 1) < 0.45), {
-      threshold: [0, 0.45, 1],
-    });
-    watcher.observe(hero.current);
-    return () => watcher.disconnect();
-  }, [hero]);
-
-  useEffect(() => {
-    const glide = new Glide((y) => {
-      if (walker.current) walker.current.style.transform = `translateY(${y.toFixed(2)}px)`;
-    });
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const follow = () => {
-      const height = walker.current?.offsetHeight ?? 0;
-      const level = still || !mind.attention ? (innerHeight - height) / 2 : mind.attention.y - height * 0.6;
-      glide.to(Math.max(12, Math.min(innerHeight - height - 12, level)));
-    };
-    follow();
-    const stop = mind.onLook(follow);
-    return () => {
-      stop();
-      glide.stop();
-    };
-  }, [mind]);
-
-  return (
-    <aside className={`companion${onStage && !hidden ? " is-on" : ""}`} aria-hidden="true">
-      <div className="companion__lane">
-        <div className="companion__walker" ref={walker}>
-          <p className="bubble" key={line}>
-            {line}
-          </p>
-          <GuideFigure />
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-/** For narrow screens and popups: the character next to a heading, with its line underneath. */
+/** In popups: the character next to the heading, with its line underneath. */
 export function GuideHeading({ children }: { children?: ReactNode }) {
   const { line } = useGuideState();
   return (
@@ -431,6 +376,28 @@ export function GuideHeading({ children }: { children?: ReactNode }) {
       </div>
     </div>
   );
+}
+
+const WRITING_TALK = [
+  "Writing 6 ideas. Give me 10 seconds.",
+  "Trying out titles…",
+  "Ooh, that one’s good.",
+  "Picking the hashtags…",
+  "Almost there…",
+];
+
+/** Keeps talking while ideas are on their way, so the wait never feels stuck. */
+export function useWritingTalk(isWriting: boolean): void {
+  const mind = useGuide();
+  useEffect(() => {
+    if (!isWriting) return;
+    let turn = 0;
+    const timer = setInterval(() => {
+      turn = Math.min(turn + 1, WRITING_TALK.length - 1);
+      mind.narrate(WRITING_TALK[turn] ?? "");
+    }, 2600);
+    return () => clearInterval(timer);
+  }, [isWriting, mind]);
 }
 
 const WAITING_TALK: Aside[] = [

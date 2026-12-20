@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import type { Release, Session, StudioSettings } from "../shared/types";
 import { api } from "./api";
-import { GuideHeading, useGuide, useWideScreen } from "./guide";
+import { useGuide } from "./guide";
 import { aboutRelease, stepsOf } from "./talk";
 import { Dialog, ErrorNote, filledPairs, PairEditor, toPairs, useAction } from "./ui";
 import { YouTubeText } from "./UseIdeaDialog";
@@ -15,7 +15,6 @@ interface ReleasesProps {
 
 export function Releases({ releases, session, onChange, onOpenSettings }: ReleasesProps) {
   const guide = useGuide();
-  const wide = useWideScreen();
   const { busy, error, run } = useAction();
   if (!session) return null;
   const { unlocked, settings, watch } = session;
@@ -44,7 +43,6 @@ export function Releases({ releases, session, onChange, onOpenSettings }: Releas
           </button>
         )}
       </div>
-      {!wide && releases.length > 0 && <GuideHeading />}
       <ErrorNote>{error}</ErrorNote>
       {unlocked && settings && (!settings.channel || !settings.telegram) && (
         <p className="notice">

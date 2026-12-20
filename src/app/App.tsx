@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Idea, Kind, Release, Session } from "../shared/types";
 import { api } from "./api";
-import { Companion, useGuide, useSectionTalk, useWaitingTalk, useWideScreen } from "./guide";
+import { Aurora, Companion, Dock, type Spot } from "./Companion";
+import { useGuide, useSectionTalk, useWaitingTalk, useWideScreen, useWritingTalk } from "./guide";
+import { ShuffleIcon } from "./icons";
 import { AskForm, Ideas, Scene, useIdeaMaker } from "./IdeaMaker";
 import { Releases } from "./Releases";
 import { SettingsDialog } from "./SettingsDialog";
@@ -27,6 +29,18 @@ export function App() {
   const { react } = useGuide();
   const wide = useWideScreen();
   const hero = useRef<HTMLDivElement>(null);
+  const lane = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const places = useMemo(() => ({ hero, lane, dock, stage: maker.stage }), [maker.stage]);
+  const [heroInView, setHeroInView] = useState(true);
+  useEffect(() => {
+    if (!hero.current) return;
+    const watcher = new IntersectionObserver((entries) => setHeroInView((entries.at(-1)?.intersectionRatio ?? 1) >= 0.4), {
+      threshold: [0, 0.4, 1],
+    });
+    watcher.observe(hero.current);
+    return () => watcher.disconnect();
+  }, []);
   const waitingSlugs = useRef<Set<string>>(new Set());
   const unposted = useRef<Set<string>>(new Set());
 
@@ -67,9 +81,15 @@ export function App() {
   useSectionTalk((section) => aboutSection(section, releases, unlocked), `${session !== null} ${maker.asked !== null}`);
   useWaitingTalk(isWaiting, session?.watch?.checkedAt);
   const hasLane = wide && (maker.asked !== null || (unlocked && releases.length > 0));
+  const openSettings = () => {
+    react("settings");
+    setOpen({ name: "settings" });
+  };
+  useWritingTalk(maker.busy);
+  const spot: Spot = maker.busy ? "stage" : heroInView || open ? "home" : wide ? (hasLane ? "lane" : "home") : "dock";
   return (
     <>
-      <div className="hero" ref={hero} data-section="ask">
+      <div className={`hero${spot === "home" ? "" : " is-empty"}`} ref={hero} data-section="ask">
       <header className="top">
         <a className="wordmark" href="/">
           Onesheet
@@ -78,7 +98,7 @@ export function App() {
           <nav aria-label="Studio">
             {unlocked ? (
               <>
-                <button type="button" className="text-button" onClick={() => setOpen({ name: "settings" })}>
+                <button type="button" className="text-button" onClick={openSettings}>
                   Settings
                 </button>
                 <button
@@ -93,7 +113,10 @@ export function App() {
                 </button>
               </>
             ) : (
-              <button type="button" className="text-button" onClick={() => setOpen({ name: "unlock" })}>
+              <button type="button" className="text-button" onClick={() => {
+                  react("sign-in");
+                  setOpen({ name: "unlock" });
+                }}>
                 Studio sign in
               </button>
             )}
@@ -107,6 +130,7 @@ export function App() {
       </div>
 
       <main className={hasLane ? "has-lane" : ""}>
+        <Aurora isOn={maker.busy} stage={maker.stage} />
         <div className="content">
         <Ideas
           maker={maker}
@@ -119,11 +143,22 @@ export function App() {
           releases={releases}
           session={session}
           onChange={refresh}
-          onOpenSettings={() => setOpen({ name: "settings" })}
+          onOpenSettings={openSettings}
         />
         </div>
-        {hasLane && <Companion hero={hero} hidden={open !== null} />}
+        {hasLane && <div className="lane" ref={lane} />}
       </main>
+      <Companion spot={spot} places={places} />
+      {spot === "dock" && (
+        <Dock slot={dock}>
+          {maker.ideas.length > 0 && (
+            <button type="button" className="button button--main" onClick={maker.shuffle}>
+              <ShuffleIcon />
+              Shuffle
+            </button>
+          )}
+        </Dock>
+      )}
 
       {open?.name === "unlock" && (
         <UnlockDialog
@@ -143,7 +178,7 @@ export function App() {
           session={session}
           onClose={() => setOpen(null)}
           onChange={refresh}
-          onOpenSettings={() => setOpen({ name: "settings" })}
+          onOpenSettings={openSettings}
         />
       )}
     </>

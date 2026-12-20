@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cleanHashtags, TITLE_LIMIT } from "../shared/text";
 import { LANGUAGES, type Idea } from "../shared/types";
 import { type Bindings, errorText, logEvent } from "./env";
+import { askGemmaFor } from "./gemma";
 
 export const IDEA_COUNT = 6;
 
@@ -40,17 +41,18 @@ const REPLY_SCHEMA = {
 };
 
 const DEFAULT_EXPERIENTIAL_MODEL = "gpt-6-luna";
-const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 /** Names ending in ":free" stop at the free limit instead of charging the account, so always use one. */
 export function freeModel(name: string | undefined): string {
   return `${(name?.trim() || DEFAULT_EXPERIENTIAL_MODEL).replace(/:free$/, "")}:free`;
 }
 
-interface Message {
-  role: "system" | "user";
-  content: string;
+interface Messages {
+  system: string;
+  user: string;
 }
+
+const GEMMA_OPTIONS = { schema: aiReply, jsonSchema: REPLY_SCHEMA, maxTokens: 5000, temperature: 0.9 };
 
 export class NoIdeasError extends Error {}
 
@@ -58,13 +60,13 @@ export class NoIdeasError extends Error {}
 export async function writeIdeas(env: Bindings, request: IdeaRequest): Promise<Idea[]> {
   const messages = buildMessages(request);
   const writers = [
-    { name: "experiential", ask: () => askExperiential(env, messages) },
-    { name: "workers-ai", ask: () => askWorkersAi(env, messages) },
+    { name: "experiential", ask: async () => readIdeas(await askExperiential(env, messages)) },
+    { name: "workers-ai", ask: async () => usableIdeas(await askGemmaFor(env, { ...messages, ...GEMMA_OPTIONS })) },
   ];
   for (const { name, ask } of writers) {
     const startedAt = Date.now();
     try {
-      const ideas = readIdeas(await ask());
+      const ideas = await ask();
       if (ideas.length < IDEA_COUNT) throw new Error(`only ${ideas.length} usable ideas`);
       logEvent("ideas_written", { writer: name, ms: Date.now() - startedAt, language: request.language });
       return ideas.slice(0, IDEA_COUNT);
@@ -75,7 +77,7 @@ export async function writeIdeas(env: Bindings, request: IdeaRequest): Promise<I
   throw new NoIdeasError("Both AI writers are busy or out of free use for now. Wait a minute and try again.");
 }
 
-export function buildMessages({ topic, kind, language, avoid }: IdeaRequest): Message[] {
+export function buildMessages({ topic, kind, language, avoid }: IdeaRequest): Messages {
   const angles =
     kind === "song"
       ? "a place, a person, one line that could be sung, a time of day, a small object, the feeling after it ends"
@@ -99,16 +101,16 @@ export function buildMessages({ topic, kind, language, avoid }: IdeaRequest): Me
   ]
     .filter(Boolean)
     .join("\n");
-  return [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
+  return { system, user };
 }
 
 /** Reads the model's reply and keeps only ideas that YouTube would accept as they are. */
 export function readIdeas(reply: string): Idea[] {
   const json = reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1);
-  const { ideas } = aiReply.parse(JSON.parse(json));
+  return usableIdeas(aiReply.parse(JSON.parse(json)));
+}
+
+function usableIdeas({ ideas }: z.infer<typeof aiReply>): Idea[] {
   return ideas
     .map((idea) => ({
       title: youtubeSafe(idea.title).replace(/\s+/g, " ").slice(0, TITLE_LIMIT).trim(),
@@ -123,14 +125,17 @@ function youtubeSafe(text: string): string {
   return text.replace(/[<>]/g, "");
 }
 
-async function askExperiential(env: Bindings, messages: Message[]): Promise<string> {
+async function askExperiential(env: Bindings, { system, user }: Messages): Promise<string> {
   if (!env.EXPERIENTIAL_API_KEY) throw new Error("EXPERIENTIAL_API_KEY is not set");
   const response = await fetch("https://api.experientiallabs.ai/v1/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${env.EXPERIENTIAL_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: freeModel(env.EXPERIENTIAL_MODEL),
-      messages,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
       max_tokens: 5000,
       response_format: { type: "json_schema", json_schema: { name: "ideas", strict: true, schema: REPLY_SCHEMA } },
     }),
@@ -139,19 +144,4 @@ async function askExperiential(env: Bindings, messages: Message[]): Promise<stri
   if (!response.ok) throw new Error(`status ${response.status}: ${(await response.text()).slice(0, 200)}`);
   const body = await response.json<{ choices?: { message?: { content?: string } }[] }>();
   return body.choices?.[0]?.message?.content ?? "";
-}
-
-async function askWorkersAi(env: Bindings, messages: Message[]): Promise<string> {
-  const model = env.CLOUDFLARE_MODEL?.trim() || DEFAULT_CLOUDFLARE_MODEL;
-  const reply: unknown = await env.AI.run(model, {
-    messages,
-    max_tokens: 5000,
-    temperature: 0.9,
-    response_format: { type: "json_schema", json_schema: REPLY_SCHEMA },
-    chat_template_kwargs: { enable_thinking: false },
-  });
-  const parsed = z
-    .object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) })
-    .parse(reply);
-  return parsed.choices[0]?.message.content ?? "";
 }

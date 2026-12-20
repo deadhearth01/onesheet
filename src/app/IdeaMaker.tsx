@@ -1,3 +1,4 @@
+import type { FeelingName } from "visi-react";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { guessFrom, languageOf } from "../shared/text";
 import { type Idea, type Kind, type Language, LANGUAGES } from "../shared/types";
@@ -5,11 +6,17 @@ import type { Pick } from "./App";
 import { api } from "./api";
 import { deal, gather } from "./deck";
 import type { Aside } from "./aside";
-import { GuideCharacter, GuideHeading, useGuide, useGuideState, useWideScreen } from "./guide";
+import { GuideCharacter, useGuide, useGuideState, useWideScreen } from "./guide";
 import { EXAMPLES } from "./examples";
-import { CopyIcon, ShuffleIcon } from "./icons";
+import { CopyIcon, DiceIcon, ShuffleIcon } from "./icons";
 import { readMood } from "./mood";
+import { readTyping } from "./typing";
 import { ErrorNote, useAction } from "./ui";
+
+interface Sense {
+  feeling: FeelingName;
+  line: string;
+}
 
 interface Request {
   topic: string;
@@ -29,7 +36,6 @@ const CARD_ASIDES: Aside[] = [
   { line: "I’d tap on that.", feeling: "warm" },
   { line: "Unexpected. I’m in.", feeling: "curious" },
 ];
-const EMPTY_CARDS = [0, 1, 2, 3, 4, 5];
 
 /** Holds the question, the six ideas on the table, and the titles already shown. */
 export function useIdeaMaker() {
@@ -39,11 +45,12 @@ export function useIdeaMaker() {
   const [asked, setAsked] = useState<Request | null>(null);
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const seenTitles = useRef<string[]>([]);
-  const section = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const guide = useGuide();
+  const [isInventing, setInventing] = useState(false);
   const { busy, error, run } = useAction();
 
   const guess = guessFrom(topic);
@@ -65,8 +72,10 @@ export function useIdeaMaker() {
     const nextKind = chosen.kind ? undefined : next.kind;
     const nextLanguage = chosen.language ? undefined : next.language;
     const mood = readMood(text);
+    const remark = readTyping(topic, text);
     if (nextLanguage && nextLanguage !== guess.language) guide.react(nextLanguage);
     else if (nextKind && nextKind !== guess.kind) guide.react(nextKind);
+    else if (remark) guide.aside(remark);
     else if (mood && mood.line !== readMood(topic)?.line) guide.aside({ ...mood, hold: 4, move: "hop" });
     else if (text.length < topic.length) guide.aside({ accent: "shake", line: "Changed your mind?" });
     else if (text.length - topic.length > 12) guide.aside({ line: "Wow, you type fast!", feeling: "startled", hold: 1.5, move: "hop" });
@@ -79,14 +88,29 @@ export function useIdeaMaker() {
     if (topic) guide.lookAt(caret.current, 1600);
   }, [topic, guide]);
 
-  const isNewTopic = topic.trim().length >= 8 && topic.trim() !== asked?.topic && !busy;
+  const isNewTopic = !isInventing && topic.trim().length >= 8 && topic.trim() !== asked?.topic && !busy;
   useEffect(() => {
     if (!isNewTopic) return;
+    // A pause means a finished thought. The guide thinks about it for a second and says something real.
+    const abort = new AbortController();
+    const ponder = setTimeout(async () => {
+      if (topic.trim().split(/\s+/).length < 3) return;
+      const { sense } = await api<{ sense: Sense | null }>("/sense", {
+        method: "POST",
+        body: { text: topic.trim(), hour: new Date().getHours() },
+        signal: abort.signal,
+      }).catch(() => ({ sense: null }));
+      if (sense && !abort.signal.aborted) guide.aside({ ...sense, hold: 6, accent: "tilt" });
+    }, 1100);
     const nudge = setTimeout(() => {
       guide.lookAt(button.current, 1500);
       guide.aside({ line: "Ready? Hit the button!", feeling: "delighted", accent: "tilt" });
-    }, 2600);
-    return () => clearTimeout(nudge);
+    }, 7500);
+    return () => {
+      abort.abort();
+      clearTimeout(ponder);
+      clearTimeout(nudge);
+    };
   }, [topic, guide, isNewTopic]);
 
   const request = (next: Request, shuffle: boolean) =>
@@ -97,7 +121,7 @@ export function useIdeaMaker() {
       }
       setAsked(next);
       guide.react(shuffle ? "shuffling" : "writing");
-      requestAnimationFrame(() => section.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      requestAnimationFrame(() => stage.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
       const putBack = shuffle && table.current ? gather(table.current) : undefined;
       try {
         const reply = await api<{ ideas: Idea[] }>("/ideas", {
@@ -114,7 +138,47 @@ export function useIdeaMaker() {
       }
     });
 
+  const typeInventedTopic = async (next: { kind: Kind; language: Language }, spare: string): Promise<string> => {
+    setTopicText("");
+    setChosen(next);
+    guide.react("surprise");
+    const reply = await api<{ topic: string | null }>("/surprise", { method: "POST", body: next }).catch(() => ({ topic: null }));
+    const invented = (reply.topic ?? spare).replace(/…$/, "").slice(0, 300);
+
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) setTopicText(invented);
+    else {
+      // Telugu and Hindi letters are made of several characters, so type whole letters.
+      let typed = "";
+      for (const { segment } of new Intl.Segmenter().segment(invented)) {
+        typed += segment;
+        setTopicText(typed);
+        guide.aside({ move: "tap" });
+        await new Promise((resolve) => setTimeout(resolve, 26));
+      }
+    }
+    guide.react("surprised");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    return invented;
+  };
+
+  /** Rolls the dice: type, language and topic, typed into the box like a person would, then straight to ideas. */
+  const surprise = async () => {
+    const anyOf = <T,>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)] as T;
+    const next = { kind: anyOf(KINDS).value, language: anyOf(LANGUAGES) };
+    setInventing(true);
+    let invented = "";
+    try {
+      invented = await typeInventedTopic(next, anyOf(EXAMPLES[next.language][next.kind]));
+    } finally {
+      // Whatever happens, the buttons come back.
+      setInventing(false);
+    }
+    await request({ topic: invented, ...next }, false);
+  };
+
   return {
+    isInventing,
+    surprise,
     topic,
     kind,
     language,
@@ -122,7 +186,7 @@ export function useIdeaMaker() {
     ideas,
     busy,
     error,
-    section,
+    stage,
     table,
     caret,
     button,
@@ -169,7 +233,8 @@ export function AskForm({ maker }: { maker: Maker }) {
           required
           minLength={3}
           maxLength={300}
-          placeholder={example}
+          readOnly={maker.isInventing}
+          placeholder={maker.isInventing ? "" : example}
           value={maker.topic}
           onChange={(event) => maker.setTopic(event.target.value)}
           onKeyDown={(event) => {
@@ -179,15 +244,27 @@ export function AskForm({ maker }: { maker: Maker }) {
             }
           }}
         />
+        <div className="ask__actions">
+        <button
+          type="button"
+          className="button ask__surprise"
+          disabled={maker.busy || maker.isInventing}
+          onClick={maker.surprise}
+          onPointerEnter={() => guide.aside({ line: "Feeling lucky? I’ll pick for you.", feeling: "curious", move: "sway" })}
+        >
+          <DiceIcon />
+          {maker.isInventing ? "Thinking…" : "Surprise me"}
+        </button>
         <button
           type="submit"
           className="button ask__go"
           ref={maker.button}
-          disabled={maker.busy}
+          disabled={maker.busy || maker.isInventing}
           onPointerEnter={() => guide.aside({ line: "Yes! Press it!", feeling: "delighted", move: "hop" })}
         >
           {maker.busy ? "Writing…" : "Get 6 ideas"}
         </button>
+        </div>
       </div>
       <div className="ask__choices">
         <Choice legend="What it is" name="kind" options={KINDS} value={maker.kind} onChange={maker.chooseKind} />
@@ -269,17 +346,16 @@ export function Scene({ kind }: { kind: Kind }) {
 }
 
 export function Ideas({ maker, onPick }: { maker: Maker; onPick: (pick: Pick) => void }) {
-  const { asked, ideas, busy, error, section, table, retry, shuffle } = maker;
+  const { asked, ideas, busy, error, table, retry, shuffle } = maker;
   const guide = useGuide();
   const wide = useWideScreen();
   if (!asked) return null;
   const title = <h2 id="ideas-title">Pick one for your {asked.kind === "song" ? "song" : "film"}</h2>;
   return (
-    <section className="ideas" data-section="ideas" ref={section} aria-busy={busy} aria-labelledby="ideas-title">
-      {!wide && title}
-      <div className="section-head section-head--sticky">
-        {wide ? title : <GuideHeading />}
-        {ideas.length > 0 && (
+    <section className={`ideas${busy ? " is-writing" : ""}`} data-section="ideas" aria-busy={busy} aria-labelledby="ideas-title">
+      <div className="section-head">
+        {title}
+        {wide && ideas.length > 0 && (
           <button
             type="button"
             className="button"
@@ -325,13 +401,7 @@ export function Ideas({ maker, onPick }: { maker: Maker; onPick: (pick: Pick) =>
                 </button>
               </article>
             ))
-          : busy &&
-            EMPTY_CARDS.map((index) => (
-              <div className="idea idea--empty" key={index} aria-hidden="true">
-                <div className="idea__text" />
-                <div className="idea__belt" />
-              </div>
-            ))}
+          : null}
       </div>
     </section>
   );

@@ -33,7 +33,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
           Close
         </button>
       </div>
-      {children}
+      <div className="dialog__body">{children}</div>
     </dialog>
   );
 }
