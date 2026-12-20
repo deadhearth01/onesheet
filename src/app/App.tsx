@@ -56,7 +56,9 @@ export function App() {
     if (justWentLive) react("live");
     const justPosted = list.releases.some(({ slug, telegramState }) => telegramState === "sent" && unposted.current.has(slug));
     if (justPosted) setTimeout(() => react("posted"), justWentLive ? 3500 : 0);
-    unposted.current = new Set(list.releases.filter(({ telegramState }) => telegramState !== "sent").map(({ slug }) => slug));
+    // Visitors don't get the Telegram state, so signing in must not look like news.
+    const isUnposted = ({ telegramState }: Partial<Release>) => telegramState !== undefined && telegramState !== "sent";
+    unposted.current = new Set(list.releases.filter(isUnposted).map(({ slug }) => slug));
     waitingSlugs.current = new Set(list.releases.filter(({ status }) => status !== "live").map(({ slug }) => slug));
   }, [react]);
 
