@@ -91,12 +91,19 @@ describe("reading YouTube's pages piece by piece", () => {
   });
 
   it("reads title, description and date, with quotes, line breaks and Telugu", () => {
-    const page = `${"z".repeat(20_000)}"videoDetails":{"title":"Say \\"వాన\\"","lengthSeconds":"17","shortDescription":"One\\n\\nhttps://x.dev/r/a-b2c3","x":1}${"w".repeat(9_000)}"publishDate":"2026-12-20T07:34:36-08:00"`;
+    const page = `${"z".repeat(20_000)}"videoDetails":{"title":"Say \\"వాన\\"","lengthSeconds":"17","keywords":["a"],"channelId":"UCSMOQeBJ2RAnuFungnQOxLg","shortDescription":"One\\n\\nhttps://x.dev/r/a-b2c3","x":1}${"w".repeat(9_000)}"publishDate":"2026-12-20T07:34:36-08:00"`;
     for (const size of [7, 1000, 50_000]) {
       const found: unknown[] = [];
       const read = detailsCollector((details) => found.push(details));
       pieces(page, size).some(read);
-      expect(found).toEqual([{ title: 'Say "వాన"', description: "One\n\nhttps://x.dev/r/a-b2c3", publishedAt: "2026-12-20T07:34:36-08:00" }]);
+      expect(found).toEqual([{ title: 'Say "వాన"', description: "One\n\nhttps://x.dev/r/a-b2c3", publishedAt: "2026-12-20T07:34:36-08:00", channelId: ID }]);
     }
+  });
+
+  it("gives nothing when the owner isn't clear, even if other channels are named on the page", () => {
+    const page = `"channelId":"${ID}" "title":"T","lengthSeconds":"17","shortDescription":"D","channelId":"${ID}" "publishDate":"2026-12-20T07:34:36-08:00"`;
+    const found: unknown[] = [];
+    detailsCollector((details) => found.push(details))(page);
+    expect(found).toEqual([]);
   });
 });

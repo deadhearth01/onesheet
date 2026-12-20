@@ -147,15 +147,15 @@ export async function glance(env: Bindings, memory: Glance): Promise<Look> {
   const onPage = await newestOnPage(channel.id, tab).catch(() => []);
   const fresh = onPage.filter((id) => !memory.readIds.includes(id)).slice(0, 3);
   const read = await Promise.all(fresh.map((id) => readVideo(id, tab === "shorts").catch(() => null)));
-  const uploads = read.filter((upload) => upload !== null);
+  const readable = read.filter((upload) => upload !== null);
+  // A channel page can show other people's videos too. Only the channel's own may open a release page.
+  const uploads = readable.filter(({ channelId }) => channelId === channel.id).map(({ channelId: _, ...upload }) => upload);
   await store.touchWatchReport(env.DB, false);
-  if (fresh.length > 0) logEvent("new_on_page", { fresh, read: uploads.map(({ id }) => id) });
-  if (uploads.length > 0) {
-    await settle(env, waiting, uploads);
-    next.readIds = [...uploads.map(({ id }) => id), ...memory.readIds].slice(0, 100);
-  }
+  if (fresh.length > 0) logEvent("new_on_page", { fresh, read: readable.length, own: uploads.map(({ id }) => id) });
+  if (uploads.length > 0) await settle(env, waiting, uploads);
+  next.readIds = [...readable.map(({ id }) => id), ...memory.readIds].slice(0, 100);
 
-  const isUnread = uploads.length < fresh.length;
+  const isUnread = readable.length < fresh.length;
   const sinceMonid = Date.now() - Date.parse(memory.askedMonidAt ?? "1970-01-01");
   const isMonidDue = isSecondLookDue(memory.askedMonidAt, newest) || (isUnread && sinceMonid > 20_000);
   if (isMonidDue) next.askedMonidAt = new Date().toISOString();

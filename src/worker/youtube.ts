@@ -251,9 +251,9 @@ export async function newestOnPage(channelId: string, tab: "videos" | "shorts"):
   return [...ids];
 }
 
-type Details = Pick<Upload, "title" | "publishedAt"> & { description: string };
+type Details = Pick<Upload, "title" | "publishedAt"> & { description: string; channelId: string };
 
-/** Picks title, description and publish time out of a video's page as it streams in. */
+/** Picks title, owner, description and publish time out of a video's page as it streams in. */
 export function detailsCollector(done: (details: Details) => void): (piece: string) => boolean {
   const marker = '"shortDescription":"';
   let text = "";
@@ -271,15 +271,17 @@ export function detailsCollector(done: (details: Details) => void): (piece: stri
     const title = value(/"title":"((?:[^"\\]|\\.)*)","lengthSeconds"/);
     const description = value(/"shortDescription":"((?:[^"\\]|\\.)*)"/);
     const publishedAt = value(/"publishDate":"([^"]+)"/);
-    if (title === null || description === null || publishedAt === null) return text.length > 400_000;
-    done({ title, description, publishedAt });
+    // The owner sits between this video's own length and description. Other channel ids on the page don't count.
+    const channelId = value(/"lengthSeconds":"\d+",(?:(?!"shortDescription")[\s\S])*?"channelId":"(UC[\w-]{22})"/);
+    if (title === null || description === null || publishedAt === null || channelId === null) return text.length > 400_000;
+    done({ title, description, publishedAt, channelId });
     return true;
   };
 }
 
-/** One video, from its own page. Null when YouTube doesn't show us all of it. */
-export async function readVideo(id: string, isShort: boolean): Promise<Upload | null> {
-  let upload: Upload | null = null;
+/** One video and the channel that owns it, from its own page. Null when YouTube doesn't show us all of it. */
+export async function readVideo(id: string, isShort: boolean): Promise<(Upload & { channelId: string }) | null> {
+  let upload: (Upload & { channelId: string }) | null = null;
   await scanPage(
     `https://www.youtube.com/watch?v=${id}`,
     detailsCollector((details) => {
