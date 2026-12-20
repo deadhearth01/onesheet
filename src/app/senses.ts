@@ -92,6 +92,7 @@ export function startSenses(mind: GuideMind): () => void {
     const field = event.target;
     if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.id === "topic") return;
     if (field.type === "radio") return;
+    if (field.type === "password") return event.type === "input" ? mind.aside({ move: "tap" }) : undefined;
     mind.lookAt(field, 1400);
     mind.aside(event.type === "input" ? { move: "tap" } : { accent: "tilt" });
   };

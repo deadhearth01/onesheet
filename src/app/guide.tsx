@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { FeelingName, VisiStore } from "visi-react";
 import type { Aside, Move } from "./aside";
+import { controlEyelids } from "./eyelids";
 import { Body } from "./motion";
 import { startSenses } from "./senses";
 import type { Section } from "./talk";
@@ -21,6 +22,7 @@ import { greeting } from "./world";
 export type Moment =
   | "settings"
   | "sign-in"
+  | "welcome"
   | "song"
   | "film"
   | "English"
@@ -51,6 +53,7 @@ interface Reaction {
 
 const REACTIONS: Record<Moment, Reaction> = {
   settings: { line: "Channel first, then Telegram. Easy.", feeling: "warm", hold: 4, activity: "listen", move: "sway" },
+  welcome: { line: "You’re in! What are we releasing?", feeling: "delighted", hold: 3, activity: "idle", move: "hop", announce: true },
   "sign-in": { line: "Psst. What’s the passcode?", feeling: "curious", hold: 4, activity: "listen", move: "sway" },
   song: { line: "A song! Turn it up.", feeling: "delighted", hold: 2, activity: "listen", move: "hop" },
   film: { line: "A film! Lights down.", feeling: "curious", hold: 2.5, activity: "listen", move: "bow" },
@@ -98,6 +101,7 @@ if (import.meta.hot) import.meta.hot.accept(() => location.reload());
 export class GuideMind {
   visi: VisiStore | null = null;
   attention: Point | null = null;
+  eyesShut = false;
   private busy = false;
   private spokeAt = 0;
   private quietUntil = 0;
@@ -151,8 +155,24 @@ export class GuideMind {
     if (performance.now() - this.spokeAt > 6500) this.aside(aside);
   };
 
+  /** For secrets: shuts its eyes and turns away from the field until told it may look again. */
+  coverEyes = (field: Element): void => {
+    const box = field.getBoundingClientRect();
+    this.heldUntil = 0;
+    this.look({ x: box.left - innerWidth * 0.3, y: box.top - innerHeight * 0.5 });
+    this.eyesShut = true;
+    this.aside({ line: "I’m not looking. Promise!", feeling: "warm", hold: 600, move: "sway" });
+  };
+
+  uncoverEyes = (): void => {
+    if (!this.eyesShut) return;
+    this.eyesShut = false;
+    this.aside({ line: "Can I look now?", feeling: "curious", move: "hop" });
+  };
+
   /** Looks at a spot. With a hold, the cursor can't steal the gaze back until it ends. */
   look = (point: Point, holdMs = 0): void => {
+    if (this.eyesShut) return;
     const now = performance.now();
     if (holdMs === 0 && now < this.heldUntil) return;
     this.heldUntil = now + holdMs;
@@ -277,6 +297,8 @@ export function GuideFigure({ className = "" }: { className?: string }) {
     };
     const removeBody = still.matches ? () => undefined : mind.addBody(body);
     const stopLooking = mind.onLook(follow);
+    // A figure that appears later, such as in a popup, starts by looking where the others look.
+    follow();
     const stopMoving = mind.onMove((move) => {
       if (!still.matches) body.move(move);
     });
@@ -287,6 +309,11 @@ export function GuideFigure({ className = "" }: { className?: string }) {
       body.stop();
     };
   }, [mind]);
+
+  useEffect(() => {
+    const canvas = figure.current?.querySelector("canvas");
+    if (puppet && canvas) controlEyelids(canvas, () => mind.eyesShut);
+  }, [puppet, mind]);
 
   return (
     <div className={`guide ${className}`} ref={box} aria-hidden="true">

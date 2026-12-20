@@ -16,7 +16,7 @@ From a song or film idea to an announced release, with one manual step: uploadin
 
 A character keeps you company and tells you the next step in one line. It also pays attention:
 
-- **You:** it follows your cursor, reads along as you type, spots slips like "flim", and reacts to what your idea is about.
+- **You:** it follows your cursor, reads along as you type, spots slips like "flim", and reacts to what your idea is about. It shuts its eyes and turns away while you type the passcode.
 - **The page:** it explains any release or progress step you point at, and notices a lost connection, a low battery or a tab you came back to.
 - **The world:** it knows the time of day, the weekday, a few holidays and tonight's moon. Pick it up and let go, and gravity does the rest.
 
